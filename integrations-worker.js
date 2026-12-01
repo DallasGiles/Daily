@@ -10,7 +10,7 @@ const providers={
  strava:{auth:'https://www.strava.com/oauth/authorize',token:'https://www.strava.com/oauth/token',scope:'activity:read_all',id:'STRAVA_CLIENT_ID',secret:'STRAVA_CLIENT_SECRET'}
 };
 async function init(db){await db.batch([db.prepare('CREATE TABLE IF NOT EXISTS life_state (id TEXT PRIMARY KEY, provider TEXT NOT NULL, expiry INTEGER NOT NULL)'),db.prepare('CREATE TABLE IF NOT EXISTS life_tokens (provider TEXT PRIMARY KEY, access TEXT NOT NULL, refresh TEXT NOT NULL, expiry INTEGER NOT NULL, athlete TEXT, lease INTEGER NOT NULL DEFAULT 0)')])}
-function callback(e,p){return new URL('/'+p+'/callback',e.WORKER_ORIGIN).href}
+function callback(e,p){const u=new URL(e.WORKER_ORIGIN.trim());if(u.protocol!=='https:'||u.username||u.password||u.pathname!=='/'||u.search||u.hash)throw Error('Invalid Worker origin');return new URL('/'+p+'/callback',u).href}
 async function token(e,p,fields,old){const cfg=providers[p],r=await fetch(cfg.token,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({client_id:e[cfg.id],client_secret:e[cfg.secret],...fields})});if(!r.ok)throw Error('Token exchange failed ('+r.status+')');const t=await r.json();const refresh=t.refresh_token||old?.refresh;if(!t.access_token||!refresh||!Number.isFinite(Number(t.expires_in)))throw Error('Token response incomplete');return {access:t.access_token,refresh,expiry:Date.now()+Number(t.expires_in)*1000,athlete:t.athlete?.id!=null?String(t.athlete.id):old?.athlete||null}}
 async function access(e,p){let row=await e.DB.prepare('SELECT * FROM life_tokens WHERE provider=?').bind(p).first(),now=Date.now();if(!row)return null;if(row.expiry>now+60000)return row.access;const lease=now+90000;const lock=await e.DB.prepare('UPDATE life_tokens SET lease=? WHERE provider=? AND lease<? AND expiry<=?').bind(lease,p,now,now+60000).run();if(!lock.meta.changes)throw Error('Sync in progress; retry shortly');try{row=await e.DB.prepare('SELECT * FROM life_tokens WHERE provider=? AND lease=?').bind(p,lease).first();if(!row)return null;const t=await token(e,p,{grant_type:'refresh_token',refresh_token:row.refresh},row);const save=await e.DB.prepare('UPDATE life_tokens SET access=?,refresh=?,expiry=?,athlete=?,lease=0 WHERE provider=? AND lease=?').bind(t.access,t.refresh,t.expiry,t.athlete,p,lease).run();return save.meta.changes?t.access:null}catch(err){await e.DB.prepare('UPDATE life_tokens SET lease=0 WHERE provider=? AND lease=?').bind(p,lease).run();throw err}}
 async function api(url,a){const r=await fetch(url,{headers:{Authorization:'Bearer '+a,Accept:'application/json'}});if(!r.ok)throw Error('Provider request failed ('+r.status+')');return r.json()}
@@ -31,8 +31,9 @@ async function rides(a,day){const after=Math.floor(new Date(dayShift(day,-30)+'T
  for(let page=1;page<=3;page++){const u=new URL('https://www.strava.com/api/v3/athlete/activities');u.search=new URLSearchParams({after:String(after),per_page:'100',page:String(page)});let rows=await api(u,a);if(!Array.isArray(rows))throw Error('Unexpected activities response');for(const x of rows){if(!['Ride','VirtualRide','MountainBikeRide','GravelRide','EBikeRide','EMountainBikeRide','Velomobile','Handcycle'].includes(x.sport_type||x.type))continue;const date=String(x.start_date_local||x.start_date||'').slice(0,10);if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||!good(x.distance)||!good(x.moving_time))continue;out.push({id:'strava:'+String(x.id_str||x.id),name:String(x.name||'Ride').slice(0,120),date,miles:x.distance/1609.344,minutes:x.moving_time/60,watts:good(x.average_watts)?x.average_watts:null})}if(rows.length<100)break;if(page===3)complete=false}return {rides:out,complete}}
 export default {async fetch(req,e){const url=new URL(req.url),parts=url.pathname.split('/').filter(Boolean),[p,action]=parts;
  if(req.method==='OPTIONS')return new Response(null,{status:204,headers:hdr});
- if(url.pathname==='/')return json({service:'Daymark integrations',ready:Boolean(e.DB&&e.INTEGRATION_KEY?.length>=32&&e.WORKER_ORIGIN)});
+ if(url.pathname==='/')return json({service:'Daymark integrations',version:'3.1-diagnostics',ready:Boolean(e.DB&&e.INTEGRATION_KEY?.length>=32&&e.WORKER_ORIGIN)});
  if(!e.DB||!e.INTEGRATION_KEY||e.INTEGRATION_KEY.length<32||!e.WORKER_ORIGIN)return json({error:'Integration Worker configuration incomplete'},503);
+ let stage='routing';
  try{
  if(p==='strava'&&action==='webhook'){
  if(req.method==='GET'&&e.STRAVA_VERIFY_TOKEN&&url.searchParams.get('hub.verify_token')===e.STRAVA_VERIFY_TOKEN&&url.searchParams.get('hub.mode')==='subscribe')return json({'hub.challenge':url.searchParams.get('hub.challenge')});
@@ -41,24 +42,24 @@ export default {async fetch(req,e){const url=new URL(req.url),parts=url.pathname
  if(!Object.hasOwn(providers,p)||parts.length!==2)return json({error:'Not found'},404);
  const cfg=providers[p];if(!e[cfg.id]||!e[cfg.secret])return json({error:p+' credentials not configured'},503);
  if(action==='callback'&&req.method==='GET'){
- await init(e.DB);const state=url.searchParams.get('state')||'',code=url.searchParams.get('code');
- const result=await e.DB.prepare('DELETE FROM life_state WHERE id=? AND provider=? AND expiry>?').bind(state,p,Date.now()).run();if(!result.meta.changes||!code)return redir('denied');
- if(p==='strava'&&!String(url.searchParams.get('scope')||'').split(',').includes('activity:read_all'))return redir('denied');
- const t=await token(e,p,{grant_type:'authorization_code',code,redirect_uri:callback(e,p)});
+ stage='database initialization';await init(e.DB);stage='OAuth state validation';const state=url.searchParams.get('state')||'',code=url.searchParams.get('code');
+ const result=await e.DB.prepare('DELETE FROM life_state WHERE id=? AND provider=? AND expiry>?').bind(state,p,Date.now()).run();if(!result.meta.changes||!code){console.warn('Daymark OAuth state expired, invalid or consent denied');return json({error:'Authorization expired or declined. Return to Daymark and authorize again.'},400)}
+ if(p==='strava'&&!String(url.searchParams.get('scope')||'').split(',').includes('activity:read_all'))return json({error:'Strava activity permission missing. Authorize again and allow access to private activities.'},400);
+ stage='OAuth token exchange';const t=await token(e,p,{grant_type:'authorization_code',code,redirect_uri:callback(e,p)});stage='saving authorization';
  await e.DB.prepare('INSERT OR REPLACE INTO life_tokens (provider,access,refresh,expiry,athlete,lease) VALUES (?,?,?,?,?,0)').bind(p,t.access,t.refresh,t.expiry,t.athlete).run();return redir(p)}
- if(!await auth(req,e))return json({error:'Invalid integration key'},401);
- await init(e.DB);
+ stage='access key validation';if(!await auth(req,e))return json({error:'Invalid integration key'},401);
+ stage='database initialization';await init(e.DB);
  if(action==='connect'&&req.method==='POST'){
- const state=Array.from(crypto.getRandomValues(new Uint8Array(32)),b=>b.toString(16).padStart(2,'0')).join('');
+ stage='creating OAuth state';const state=Array.from(crypto.getRandomValues(new Uint8Array(32)),b=>b.toString(16).padStart(2,'0')).join('');
  await e.DB.batch([e.DB.prepare('DELETE FROM life_state WHERE provider=? OR expiry<?').bind(p,Date.now()),e.DB.prepare('INSERT INTO life_state VALUES (?,?,?)').bind(state,p,Date.now()+600000)]);
- const u=new URL(cfg.auth);u.search=new URLSearchParams({client_id:e[cfg.id],redirect_uri:callback(e,p),response_type:'code',scope:cfg.scope,state,...(p==='google'?{access_type:'offline',prompt:'consent'}:{approval_prompt:'force'})});return json({url:u.href})}
+ stage='building authorization URL';const u=new URL(cfg.auth);u.search=new URLSearchParams({client_id:e[cfg.id],redirect_uri:callback(e,p),response_type:'code',scope:cfg.scope,state,...(p==='google'?{access_type:'offline',prompt:'consent'}:{approval_prompt:'force'})});return json({url:u.href})}
  if(action==='disconnect'&&req.method==='POST'){
  const row=await e.DB.prepare('SELECT * FROM life_tokens WHERE provider=?').bind(p).first();
  if(row){if(p==='google'){const r=await fetch('https://oauth2.googleapis.com/revoke',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({token:row.refresh})});if(!r.ok&&r.status!==400)return json({error:'Provider revocation failed'},502)}else{const a=await access(e,p);if(a){const r=await fetch('https://www.strava.com/oauth/deauthorize',{method:'POST',headers:{Authorization:'Bearer '+a}});if(!r.ok&&r.status!==401)return json({error:'Provider revocation failed'},502)}}}
  await e.DB.batch([e.DB.prepare('DELETE FROM life_tokens WHERE provider=?').bind(p),e.DB.prepare('DELETE FROM life_state WHERE provider=?').bind(p)]);return json({ok:true})}
  if(action==='data'&&req.method==='GET'){const day=url.searchParams.get('date'),tz=url.searchParams.get('tz')||'America/Denver';if(!/^\d{4}-\d{2}-\d{2}$/.test(day||'')||!Number.isFinite(Date.parse(day)))return json({error:'Invalid date'},400);try{new Intl.DateTimeFormat('en',{timeZone:tz})}catch{return json({error:'Invalid time zone'},400)}
- const a=await access(e,p);if(!a)return json({error:'Provider not connected. Authorize first.',disconnected:true},409);
- return json(p==='google'?await calendar(a,day,tz):await rides(a,day))}
+ stage='loading or refreshing access token';const a=await access(e,p);if(!a)return json({error:'Provider not connected. Authorize first.',disconnected:true},409);
+ stage='retrieving provider data';return json(p==='google'?await calendar(a,day,tz):await rides(a,day))}
  return json({error:'Not found'},404);
- }catch(err){if(action==='callback')return redir('denied');return json({error:'Integration failed. Check authorization and Worker configuration.'},502)}
+ }catch(err){const msg=String(err?.message||'');const safe=/^(?:Token exchange failed \(\d{3}\)|Provider request failed \(\d{3}\)|Token response incomplete|Invalid Worker origin|Sync in progress; retry shortly|Unexpected activities response)$/.test(msg)?msg:'';const label='Integration failed at '+stage+(safe?': '+safe:'');console.error('Daymark integration:',stage,safe||'internal error');return json({error:label,stage},502)}
 }};
