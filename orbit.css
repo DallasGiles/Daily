@@ -146,3 +146,13 @@ main.orbit-enhanced .orbit-legacy{display:none}
 .launch-skip{position:absolute;right:20px;bottom:calc(22px + env(safe-area-inset-bottom));border:1px solid #3a3442;border-radius:24px;padding:12px 17px;background:#14141ddd;color:#e4dfd8;min-height:44px;font-size:13px;touch-action:manipulation}
 .launch-skip span{margin-left:5px;color:#f0ca92}
 @media(prefers-reduced-motion:reduce){.daymark-launch{display:none}}
+
+/* Daymark 3.9 — persistent welcome */
+.daymark-welcome .launch-wordmark{top:67%;padding:0 16px}
+.daymark-welcome .launch-wordmark span{font-size:clamp(25px,7vw,34px);letter-spacing:7px}
+.launch-entry{position:absolute;left:0;right:0;bottom:calc(max(32px,8vh) + env(safe-area-inset-bottom));display:flex;justify-content:center;transition:opacity .2s ease,transform .2s ease}
+.launch-begin{min-width:176px;min-height:54px;border:1px solid #d8b58188;border-radius:30px;background:linear-gradient(110deg,#e9cda6,#c7a478);color:#17120e;font-size:16px;font-weight:620;letter-spacing:.7px;padding:14px 26px;display:flex;gap:24px;align-items:center;justify-content:center;box-shadow:0 0 32px #d4a66c29;touch-action:manipulation}
+.launch-begin:active{transform:scale(.98)}.launch-begin:focus-visible{outline:2px solid #f6dcaf;outline-offset:5px}
+.launch-begin span{font-size:19px;font-weight:400}
+.launch-entering .launch-entry{opacity:0;transform:translateY(8px);pointer-events:none}
+@media(max-height:500px){.daymark-welcome .launch-wordmark{top:61%}.launch-entry{bottom:calc(12px + env(safe-area-inset-bottom))}.launch-begin{min-height:44px;padding:9px 22px}}
