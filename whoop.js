@@ -18,11 +18,11 @@ function record(m){
  const k=day(m);if(!k)return;
  const prev=history[k]||{};
  const next={...prev};
- for(const field of ['hrv','restingHR'])if(isNum(m[field])&&m[field]>0)next[field]=m[field];
+ for(const field of ['hrv','restingHR','recovery','sleepPerformance','sleepMinutes','strain','calories'])if(isNum(m[field])&&m[field]>=0)next[field]=m[field];
  if(!Object.keys(next).length)return;
  history[k]=next;
  const keys=Object.keys(history).sort();
- for(const old of keys.slice(0,-31))delete history[old];
+ for(const old of keys.slice(0,-90))delete history[old];
  store(H,history);
 }
 function baseline(m,field){
