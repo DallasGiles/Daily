@@ -156,3 +156,9 @@ main.orbit-enhanced .orbit-legacy{display:none}
 .launch-begin span{font-size:19px;font-weight:400}
 .launch-entering .launch-entry{opacity:0;transform:translateY(8px);pointer-events:none}
 @media(max-height:500px){.daymark-welcome .launch-wordmark{top:61%}.launch-entry{bottom:calc(12px + env(safe-area-inset-bottom))}.launch-begin{min-height:44px;padding:9px 22px}}
+
+/* Daymark 3.10 — uncluttered gesture-first constellation */
+.orbit-shell{min-height:0;margin-bottom:12px}
+.orbit-shell .orbit-stage{border-radius:23px}
+.orbit-stage:focus-visible{outline:2px solid #e8c58e;outline-offset:-3px}
+.orbit-shell .orbit-footer{bottom:13px;letter-spacing:1.6px;color:#9996a7}

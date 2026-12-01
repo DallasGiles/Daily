@@ -65,6 +65,22 @@ function moveCamera(target,stage,duration=420){
 }
 function bindStage(stage){
  space.attach(stage,()=>drawOrbit(stage));
+ stage.addEventListener('keydown',e=>{
+  if(e.target!==stage||e.altKey||e.ctrlKey||e.metaKey)return;
+  const t={...view};
+  switch(e.key){
+   case 'ArrowLeft':t.yaw-=Math.PI/8;break;
+   case 'ArrowRight':t.yaw+=Math.PI/8;break;
+   case 'ArrowUp':t.pitch=clamp(t.pitch+.25,-1.45,1.45);break;
+   case 'ArrowDown':t.pitch=clamp(t.pitch-.25,-1.45,1.45);break;
+   case '+':case '=':t.zoom=clamp(t.zoom+.1,.8,1.18);break;
+   case '-':t.zoom=clamp(t.zoom-.1,.8,1.18);break;
+   case 'Home':Object.assign(t,{yaw:0,pitch:0,zoom:1});break;
+   default:return;
+  }
+  e.preventDefault();moveCamera(t,stage);
+ });
+ stage.addEventListener('dblclick',e=>{if(e.target.closest('button'))return;moveCamera({yaw:0,pitch:0,zoom:1},stage)});
  stage.addEventListener('pointerdown',e=>{
   if(!e.isPrimary||e.button!==0)return;
   stopMotion();gesture={id:e.pointerId,stage,x:e.clientX,y:e.clientY,yaw:view.yaw,pitch:view.pitch,lastX:e.clientX,lastY:e.clientY,lastTime:performance.now(),vx:0,vy:0,dragging:false};
@@ -94,22 +110,21 @@ function mount(force=false){
  const key=JSON.stringify({st,nodes,selected,detail});if(!force&&el.dataset.snapshot===key)return;el.dataset.snapshot=key;
  const focus=document.activeElement?.closest('[data-orbit]')?.dataset.orbit;
  if(!el.querySelector('.orbit-shell')){
- el.innerHTML='<section class="card orbit-shell" aria-label="Your daily constellation"><div class="orbit-head"><span>DAYMARK / ORBIT 3D</span><span class="orbit-live">TODAY</span></div><div class="orbit-stage"><canvas class="orb-space3d" aria-hidden="true"></canvas><button class="orbit-core" data-orbit="overview"> <strong></strong><small>DAY COMPLETE</small></button><div class="orb-nodes"></div><div class="orbit-footer"></div></div><div class="orb-controls" aria-label="Orbit rotation"><button data-orbit-turn="left" aria-label="Rotate left">‹</button><button data-orbit-turn="up" aria-label="Tilt up">⌃</button><button data-orbit-turn="reset" aria-label="Reset camera">↺</button><button data-orbit-turn="down" aria-label="Tilt down">⌄</button><button data-orbit-turn="right" aria-label="Rotate right">›</button></div><div class="orb-zoom"><button data-orbit-turn="out" aria-label="Zoom out">−</button><span>ZOOM</span><button data-orbit-turn="in" aria-label="Zoom in">+</button></div></section><div class="orb-selector" aria-label="Select analytics"></div><section class="card orb-panel" id="orb-panel"></section>';bindStage(el.querySelector('.orbit-stage'));
+ el.innerHTML='<section class="card orbit-shell" aria-label="Your daily constellation"><div class="orbit-head"><span>DAYMARK / ORBIT 3D</span><span class="orbit-live">TODAY</span></div><div class="orbit-stage" tabindex="0" role="group" aria-label="3D constellation. Drag to rotate, or use arrow keys. Plus and minus zoom; Home resets the view."><canvas class="orb-space3d" aria-hidden="true"></canvas><button class="orbit-core" data-orbit="overview"> <strong></strong><small>DAY COMPLETE</small></button><div class="orb-nodes"></div><div class="orbit-footer"></div></div></section><div class="orb-selector" aria-label="Select analytics"></div><section class="card orb-panel" id="orb-panel"></section>';bindStage(el.querySelector('.orbit-stage'));
  }
  el.closest('main')?.classList.add('orbit-enhanced');
  const core=el.querySelector('.orbit-core');core.querySelector('strong').textContent=st.pct+'%';core.setAttribute('aria-label','Overview, '+st.pct+' percent completed');core.setAttribute('aria-pressed',String(selected==='overview'));
  el.querySelector('.orb-nodes').innerHTML=nodes.map((n,j)=>'<button class="orbit-node" data-orbit="'+esc(n.action)+'" style="--node:'+n.color+'" aria-pressed="'+(selected===n.action)+'" aria-label="'+esc(n.label+' '+n.value+(n.fresh===false?' cached':''))+'"><b>'+esc(n.label)+'</b><small>'+esc(n.value+(n.fresh===false?'*':''))+'</small></button>').join('');
  drawOrbit(el.querySelector('.orbit-stage'));
- el.querySelector('.orbit-footer').textContent=selected==='overview'?'DRAG IN ANY DIRECTION · TAP A NODE'+(nodes.some(n=>n.fresh===false)?' · * CACHED':''):active.label.toUpperCase()+' · TAP CORE FOR OVERVIEW';
+ el.querySelector('.orbit-footer').textContent=selected==='overview'?'DRAG TO EXPLORE'+(nodes.some(n=>n.fresh===false)?' · * CACHED':''):active.label.toUpperCase()+' · TAP CORE FOR OVERVIEW';
  el.querySelector('.orb-selector').innerHTML=[{label:'Overview',action:'overview',color:'#e8c58e'},...nodes].map(n=>'<button data-orbit="'+n.action+'" aria-pressed="'+(selected===n.action)+'" style="--node:'+n.color+'">'+esc(n.label)+'</button>').join('');
  const panel=el.querySelector('.orb-panel');panel.style.setProperty('--accent',accent);panel.innerHTML='<div class="orb-panel-heading"><div><small>'+ (selected==='overview'?'TODAY AT A GLANCE':'SIGNAL / '+esc(active.label.toUpperCase()))+'</small><h2>'+esc(selected==='overview'?'Your daily signals':active.label)+'</h2></div>'+(selected!=='overview'?'<button class="orb-back" data-orbit="overview" aria-label="Return to overview">×</button>':'')+'</div>'+(active?.fresh===false?'<small class="orb-sub">Last available data · not confirmed current</small>':'')+detail;
  if(force&&!reduced())panel.animate?.([{opacity:.45,transform:'translateY(9px) scale(.985)'},{opacity:1,transform:'translateY(0) scale(1)'}],{duration:260,easing:'cubic-bezier(.2,.75,.25,1)'});
  if(focus&&force){const target=[...el.querySelectorAll('[data-orbit]')].find(x=>x.dataset.orbit===focus);target?.focus({preventScroll:true})}
 }
 document.addEventListener('click',e=>{
- const b=e.target.closest('[data-orbit],[data-orbit-jump],[data-orbit-turn]');if(!b)return;
- const stage=document.querySelector('#orbit-dashboard .orbit-stage');
- if(b.dataset.orbitTurn){if(!stage)return;const v=b.dataset.orbitTurn,t={...view};if(v==='reset')Object.assign(t,{yaw:0,pitch:0,zoom:1});if(v==='left')t.yaw-=Math.PI/4;if(v==='right')t.yaw+=Math.PI/4;if(v==='up')t.pitch=clamp(t.pitch+.35,-1.45,1.45);if(v==='down')t.pitch=clamp(t.pitch-.35,-1.45,1.45);if(v==='in')t.zoom=clamp(t.zoom+.10,.8,1.18);if(v==='out')t.zoom=clamp(t.zoom-.10,.8,1.18);moveCamera(t,stage);return}
+ const b=e.target.closest('[data-orbit],[data-orbit-jump]');if(!b)return;
+
  if(b.closest('.orbit-stage')&&performance.now()<suppressUntil&&e.detail!==0)return;
  if(b.dataset.orbitJump){document.getElementById(b.dataset.orbitJump)?.scrollIntoView({behavior:reduced()?'auto':'smooth',block:'start'});return}
  const action=b.dataset.orbit;selected=selected===action&&action!=='overview'?'overview':action;mount(true);
