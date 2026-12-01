@@ -49,3 +49,43 @@ h2{font-size:18px;font-weight:620;letter-spacing:-.35px}
 @keyframes orbit-spin{to{transform:rotate(360deg)}}@keyframes orbit-pulse{from{opacity:.66}to{opacity:1}}@keyframes halo-breathe{from{opacity:.75;scale:.96}to{opacity:1;scale:1.035}}
 @media(max-width:365px){.orbit-stage{min-height:330px}.orbit-shell{min-height:330px}.orbit-node{min-width:62px;padding:5px 4px}.orbit-node small{font-size:8px}.orbit-core{width:100px;height:100px}.orbit-core strong{font-size:24px}}
 @media(prefers-reduced-motion:reduce){.orbit-track,.orbit-stars,.orbit-halo{animation:none!important}html{scroll-behavior:auto!important}}
+
+/* Orbit 3.5: selected constellation, in-place analytical panels */
+main:not(:has(#orbit-dashboard)){padding-top:calc(env(safe-area-inset-top) + 22px)}
+main.orbit-enhanced .orbit-legacy{display:none}
+.orbit-section-label{display:flex;justify-content:space-between;align-items:center;color:#a9a7b4;font-size:10px;font-weight:650;letter-spacing:1.5px;margin:25px 2px 8px;scroll-margin-top:18px}
+.orbit-section-label span:last-child{letter-spacing:.4px}
+.orbit-shell{margin-top:12px;margin-bottom:8px;box-shadow:inset 0 0 36px #0008,0 15px 42px #0005}
+.orbit-stage{aspect-ratio:1.02;min-height:340px;max-height:450px}
+.orb-links{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.orb-nodes{position:absolute;inset:0;pointer-events:none}.orb-nodes button{pointer-events:auto}
+.orbit-node{transition:background .2s,border-color .2s,box-shadow .2s;min-width:65px;max-width:89px}
+.orbit-node[aria-pressed=true]{border-color:var(--node);background:#202129;box-shadow:0 0 22px color-mix(in srgb,var(--node) 35%,transparent)}
+.orbit-core[aria-pressed=true] .orbit-halo{filter:brightness(1.15)}
+.orb-selector{display:flex;gap:7px;overflow-x:auto;scrollbar-width:none;padding:4px 1px 9px}.orb-selector::-webkit-scrollbar{display:none}
+.orb-selector button{flex:none;min-height:36px;border:1px solid #30313b;border-radius:20px;background:#13141a;color:#a9a9b6;padding:7px 12px;font-size:11px;white-space:nowrap}
+.orb-selector button[aria-pressed=true]{border-color:var(--node);color:var(--node);background:#201e25}
+.orb-panel{position:relative;border-top:1px solid color-mix(in srgb,var(--accent) 50%,#292a33);background:linear-gradient(140deg,#1c1d25,#101116 75%);margin-top:3px;padding:17px}
+.orb-panel-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px}
+.orb-panel-heading small{font:9px ui-monospace,monospace;letter-spacing:1.5px;color:var(--accent)}
+.orb-panel-heading h2{font-size:22px;margin-top:4px;letter-spacing:-.6px}
+.orb-back{width:40px;height:40px;border:1px solid #383943;border-radius:50%;background:#171820;color:#c7c6d0;font-size:23px;line-height:1}
+.orb-metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.orb-metric{background:#0d0e14a6;border:1px solid #292a34;border-radius:13px;padding:11px;min-width:0}
+.orb-metric small{display:block;font-size:10px}.orb-metric strong{display:block;font-size:24px;font-weight:630;letter-spacing:-.9px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.orb-chart{margin:18px 0 8px;padding:12px 0 0;border-top:1px solid #292a34}
+.orb-bars{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px;margin-top:10px;text-align:center}
+.orb-bars>div{min-width:0}.orb-bars span,.orb-bars small{display:block;font-size:9px;color:#a9a9b6;white-space:nowrap;font-variant-numeric:tabular-nums}
+.orb-bar-track{display:flex;align-items:flex-end;justify-content:center;height:60px;background:#20212b;border-radius:6px;overflow:hidden;margin:5px 0}
+.orb-bar-track i{width:100%;background:linear-gradient(0deg,color-mix(in srgb,var(--accent) 40%,#14151b),var(--accent));border-radius:4px 4px 0 0}.orb-bar-track em{align-self:center;color:#666775;font-style:normal;font-size:12px}
+.orb-link,.orb-overview-row{display:flex;align-items:center;gap:8px;width:100%;min-height:44px;background:transparent;border:0;border-top:1px solid #292a33;color:#e9e6e1;text-align:left;font-size:13px;padding:10px 0}
+.orb-link{justify-content:space-between;color:var(--accent);font-weight:600;margin-top:8px}
+.orb-overview-row strong{margin-left:auto;font-variant-numeric:tabular-nums;color:var(--accent);font-size:14px}
+.orb-overview-row>span:last-child{color:#a1a1af;font-size:20px}
+.orb-dot{width:7px;height:7px;flex:none;border-radius:50%;background:var(--accent);box-shadow:0 0 9px var(--accent)}
+.orb-sub{display:block;font-size:11px;color:#aaa9b4;margin:5px 0 12px}
+.orb-list{display:flex;align-items:center;gap:12px;border-top:1px solid #292a33;padding:12px 0;font-size:13px}
+.orb-list span:first-child{color:var(--accent);white-space:nowrap;font-size:12px}
+#dm-priorities,#rituals-start{scroll-margin-top:18px}
+@media(max-width:375px){main{padding-left:13px;padding-right:13px}.orbit-stage{min-height:330px}.orbit-node{min-width:61px}.orbit-node b{font-size:10px}.orbit-node small{font-size:8px}.orb-metric strong{font-size:21px}}
+@media(prefers-reduced-motion:reduce){.orbit-node{transition:none!important}}
