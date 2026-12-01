@@ -34,3 +34,6 @@ Calories in kcal, macros in grams, water in mL, weight in lb. Missing measuremen
 7. Disconnect from the app to revoke provider access. Also review the connected-app controls in Google/Strava. Disconnect removes imported provider records from the current device (including matching Strava CSV records). Manual entries remain. Backups and other devices are not automatically erased. Exports may also contain these copies.
 
 Automatic provider sync is opt-in and uses cached device data between visits. No AI service is called; training guidance uses WHOOP and weather rather than sending Strava data elsewhere. Google and Strava access has not been end-to-end tested in your accounts. No live credentials are included in this repository.
+
+## Automatic Apple Health
+See [APPLE_HEALTH.md](APPLE_HEALTH.md) for the opt-in Shortcut upload integration.

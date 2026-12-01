@@ -29,9 +29,40 @@ async function calendar(a,day,tz){
 const good=x=>typeof x==='number'&&Number.isFinite(x);
 async function rides(a,day){const after=Math.floor(new Date(dayShift(day,-30)+'T00:00:00Z').getTime()/1000);let out=[],complete=true;
  for(let page=1;page<=3;page++){const u=new URL('https://www.strava.com/api/v3/athlete/activities');u.search=new URLSearchParams({after:String(after),per_page:'100',page:String(page)});let rows=await api(u,a);if(!Array.isArray(rows))throw Error('Unexpected activities response');for(const x of rows){if(!['Ride','VirtualRide','MountainBikeRide','GravelRide','EBikeRide','EMountainBikeRide','Velomobile','Handcycle'].includes(x.sport_type||x.type))continue;const date=String(x.start_date_local||x.start_date||'').slice(0,10);if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||!good(x.distance)||!good(x.moving_time))continue;out.push({id:'strava:'+String(x.id_str||x.id),name:String(x.name||'Ride').slice(0,120),date,miles:x.distance/1609.344,minutes:x.moving_time/60,watts:good(x.average_watts)?x.average_watts:null})}if(rows.length<100)break;if(page===3)complete=false}return {rides:out,complete}}
+
+const HEALTH_LIMITS={calories:20000,protein:1000,carbs:2000,fat:1000,water:20000,weight:1500};
+function validHealthDate(d){return typeof d==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(d)&&Number.isFinite(Date.parse(d))&&new Date(d).toISOString().slice(0,10)===d}
+function healthPayload(v,now=Date.now()){if(!v||typeof v!=='object'||Array.isArray(v)||!validHealthDate(v.date))return null;const day=Date.parse(v.date),today=Date.parse(new Date(now).toISOString().slice(0,10));if(day<today-30*86400000||day>today+86400000)return null;const result={};for(const [k,x] of Object.entries(v)){if(k==='date')continue;if(!Object.hasOwn(HEALTH_LIMITS,k)||typeof x!=='number'||!Number.isFinite(x)||x<0||x>HEALTH_LIMITS[k]||(k==='weight'&&x===0))return null;result[k]=x}return Object.keys(result).length?result:null}
+async function healthRoute(req,e,action){
+ if(!e.DB)return json({error:'Database unavailable'},503);
+ if(action==='upload'&&req.method==='POST'){
+  if(!e.HEALTH_UPLOAD_KEY||e.HEALTH_UPLOAD_KEY.length<32)return json({error:'Health upload not configured'},503);
+  if(!await auth(req,{INTEGRATION_KEY:e.HEALTH_UPLOAD_KEY}))return json({error:'Invalid health upload key'},401);
+  if(!req.headers.get('Content-Type')?.toLowerCase().startsWith('application/json'))return json({error:'Expected JSON'},415);
+  const reader=req.body?.getReader();if(!reader)return json({error:'Missing JSON'},400);
+  let chunks=[],length=0;while(true){const r=await reader.read();if(r.done)break;length+=r.value.length;if(length>4096){await reader.cancel();return json({error:'Payload too large'},413)}chunks.push(r.value)}
+  const bytes=new Uint8Array(length);let offset=0;for(const c of chunks){bytes.set(c,offset);offset+=c.length}
+  let v;try{v=JSON.parse(new TextDecoder().decode(bytes))}catch{return json({error:'Invalid JSON'},400)}
+  const fields=healthPayload(v);if(!fields)return json({error:'Invalid date or totals; use numeric values and documented units'},400);
+  await e.DB.prepare('CREATE TABLE IF NOT EXISTS health_daily (day TEXT PRIMARY KEY, payload TEXT NOT NULL, updated INTEGER NOT NULL)').run();
+  await e.DB.batch([e.DB.prepare('INSERT INTO health_daily (day,payload,updated) VALUES (?,?,?) ON CONFLICT(day) DO UPDATE SET payload=excluded.payload,updated=excluded.updated').bind(v.date,JSON.stringify(fields),Date.now()),e.DB.prepare('DELETE FROM health_daily WHERE day < ?').bind(dayShift(new Date().toISOString().slice(0,10),-30))]);
+  return json({ok:true,date:v.date});
+ }
+ if(!await auth(req,e))return json({error:'Invalid integration key'},401);
+ if(!['data','clear'].includes(action))return json({error:'Not found'},404);
+ await e.DB.prepare('CREATE TABLE IF NOT EXISTS health_daily (day TEXT PRIMARY KEY, payload TEXT NOT NULL, updated INTEGER NOT NULL)').run();
+ if(action==='clear'&&req.method==='POST'){await e.DB.prepare('DELETE FROM health_daily').run();return json({ok:true})}
+ if(action==='data'&&req.method==='GET'){
+  await e.DB.prepare('DELETE FROM health_daily WHERE day < ?').bind(dayShift(new Date().toISOString().slice(0,10),-30)).run();
+  const rows=await e.DB.prepare('SELECT day,payload,updated FROM health_daily ORDER BY day DESC LIMIT 32').all();return json({days:rows.results.map(x=>({date:x.day,...JSON.parse(x.payload),updated:x.updated})),uploadConfigured:Boolean(e.HEALTH_UPLOAD_KEY?.length>=32)});
+ }
+ return json({error:'Not found'},404);
+}
+
 export default {async fetch(req,e){const url=new URL(req.url),parts=url.pathname.split('/').filter(Boolean),[p,action]=parts;
  if(req.method==='OPTIONS')return new Response(null,{status:204,headers:hdr});
- if(url.pathname==='/')return json({service:'Daymark integrations',version:'3.1-diagnostics',build:'github-deploy-check-1',ready:Boolean(e.DB&&e.INTEGRATION_KEY?.length>=32&&e.WORKER_ORIGIN)});
+ if(url.pathname==='/')return json({service:'Daymark integrations',version:'3.4-health',ready:Boolean(e.DB&&e.INTEGRATION_KEY?.length>=32&&e.WORKER_ORIGIN)});
+ if(p==='health'&&parts.length===2){try{return await healthRoute(req,e,action)}catch{return json({error:'Health sync unavailable'},502)}}
  if(!e.DB||!e.INTEGRATION_KEY||e.INTEGRATION_KEY.length<32||!e.WORKER_ORIGIN)return json({error:'Integration Worker configuration incomplete'},503);
  let stage='routing';
  try{

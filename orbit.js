@@ -12,6 +12,7 @@ function snapshot(){
  if(wx?.forecast?.current&&finite(wx.forecast.current.temperature_2m))nodes.push({label:'Weather',value:Math.round(wx.forecast.current.temperature_2m)+'°F',action:'weather-settings',color:colors.weather,fresh:Date.now()-wx.saved<3600000});
  if(cfg.enabled?.strava===true){const days=new Set(Array.from({length:7},(_,i)=>shift(k,-i)));const rides=(state.life?.rides||[]).filter(x=>days.has(x.date));nodes.push({label:'Training',value:Math.round(rides.reduce((a,x)=>a+(finite(x.miles)?x.miles:0),0))+' mi',action:'training',color:colors.training,fresh:cfg.lastSync?.strava===k});}
  if(cfg.enabled?.google===true)nodes.push({label:'Schedule',value:String((state.life?.events||[]).filter(x=>x.date===k).length)+' events',action:'planner',color:colors.calendar});
+ const health=window.DaymarkAppleHealth?.snapshot();if(health)nodes.push({label:'Nutrition',value:health.value,action:'fuel',color:'#f5b6c9',fresh:health.fresh});
  nodes.push({label:'History',value:streaks().current+'d streak',action:'history',color:colors.history});
  return {st,nodes};
 }
@@ -30,10 +31,10 @@ function mount(){
  const key=JSON.stringify({st,nodes});if(el.dataset.snapshot===key)return;el.dataset.snapshot=key;
  const buttons=nodes.map((n,i)=>'<button class="orbit-node" data-orbit="'+esc(n.action)+'" style="left:'+points[i][0].toFixed(2)+'%;top:'+points[i][1].toFixed(2)+'%;--node:'+n.color+'" aria-label="'+esc(n.label+' '+n.value+(n.fresh===false?' cached':''))+'"><b>'+esc(n.label)+'</b><small>'+esc(n.value+(n.fresh===false?'*':''))+'</small></button>').join('');
  const habitBars=Array.from({length:7},(_,i)=>stats(shift(dateKey(),i-6)).pct);
- const cards=nodes.filter(n=>['health','training','habits','planner'].includes(n.action)&&n.label!=='Schedule').map(n=>kpi(n,n.action==='health'?(n.fresh?'Recovery today':'Cached recovery'):n.action==='training'?(n.fresh?'Last 7 days':'Last 7 days · cached'):n.action==='habits'?'Today’s completion':'Today’s priorities',n.action==='habits'?habitBars:null)).join('');
+ const cards=nodes.filter(n=>['health','training','habits','planner','fuel'].includes(n.action)&&n.label!=='Schedule').map(n=>kpi(n,n.action==='health'?(n.fresh?'Recovery today':'Cached recovery'):n.action==='training'?(n.fresh?'Last 7 days':'Last 7 days · cached'):n.action==='habits'?'Today’s completion':n.action==='fuel'?(n.fresh?'Today’s nutrition':'Latest available totals'):'Today’s priorities',n.action==='habits'?habitBars:null)).join('');
  el.innerHTML='<section class="card orbit-shell" aria-label="Your daily constellation"><div class="orbit-head"><span>DAYMARK / ORBIT</span><span class="orbit-live">TODAY</span></div><div class="orbit-stage">'+sky()+'<button class="orbit-core" data-orbit="habits" aria-label="Daily habits '+st.pct+' percent completed"><span class="orbit-disk"></span><span class="orbit-halo"></span><strong>'+st.pct+'%</strong><small>DAY COMPLETE</small></button>'+buttons+'<div class="orbit-footer">SELECT A NODE TO EXPLORE'+(nodes.some(n=>n.fresh===false)?' · * CACHED':'')+'</div></div></section><div class="orbit-kpis">'+cards+'</div>';
 }
-document.addEventListener('click',e=>{const b=e.target.closest('[data-orbit]');if(!b)return;const action=b.dataset.orbit;if(action==='habits'){document.getElementById('daily-habits')?.scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth',block:'start'});return}if(['planner','health','weather-settings','training','history'].includes(action)){tab=action;render();window.scrollTo(0,0)}});
+document.addEventListener('click',e=>{const b=e.target.closest('[data-orbit]');if(!b)return;const action=b.dataset.orbit;if(action==='habits'){document.getElementById('daily-habits')?.scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth',block:'start'});return}if(['planner','health','weather-settings','training','history','fuel'].includes(action)){tab=action;render();window.scrollTo(0,0)}});
 document.addEventListener('daymark:whoop',mount);
 window.DaymarkOrbit={mount};mount();
 })();
