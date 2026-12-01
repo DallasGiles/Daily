@@ -59,6 +59,7 @@ style.textContent='#whoop-panel{--wg:#177746;--ww:#916400;--wl:#bd343d;--wi:#296
 document.head.append(style);
 if(metrics)record(metrics);
 function draw(){
+ document.dispatchEvent(new Event('daymark:whoop'));
  const target=document.getElementById('whoop-panel');
  if(!target)return;
  const cells=metrics?[
@@ -107,10 +108,10 @@ document.addEventListener('submit',e=>{
 });
 const app=document.querySelector('#app');
 if(!app)return;
-function mount(){if(document.querySelector('[data-tab="today"]')?.getAttribute('aria-current')!=='page')return;
+function mount(){if(document.querySelector('.nav [data-tab="health"]')?.getAttribute('aria-current')!=='page')return;
  if(document.getElementById('whoop-panel'))return;
  const panel=document.createElement('section');panel.id='whoop-panel';panel.className='card';
- const hero=app.querySelector('.hero');if(hero)hero.after(panel);else app.append(panel);draw();
+ const detail=document.getElementById('dm-health-detail');if(detail)detail.before(panel);else app.append(panel);draw();
 }
 new MutationObserver(mount).observe(app,{childList:true});mount();
 const result=new URL(location.href).searchParams.get('whoop');
