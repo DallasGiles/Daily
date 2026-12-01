@@ -9,7 +9,7 @@ const text=(s,len=120)=>typeof s==='string'&&s.trim().length>0&&s.length<=len;
 const time=s=>typeof s==='string'&&/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(s);
 const bounded=(v,max)=>N(v)&&v>=0&&v<=max;
 const num=(v,unit='',digits=0)=>N(v)?v.toFixed(digits)+unit:'—';
-const dur=v=>N(v)?Math.floor(v/60)+'h '+Math.round(v%60)+'m':'—';
+const dur=v=>N(v)?Math.floor(Math.round(v)/60)+'h '+Math.round(v)%60+'m':'—';
 const defaults=()=>({events:[],rides:[],nutrition:{},reviews:{},sleep:{wake:'07:00',hours:8,buffer:30}});
 const data=()=>state.life||defaults();
 const getConfig=()=>read(S)||{};
@@ -68,17 +68,22 @@ function importData(kind,raw){
  if(kind==='strava'){const a=Array.isArray(value)?value:value.rides;if(!Array.isArray(a)||!a.every(validRide))throw Error('Expected valid rides with id, name, date, miles, minutes, watts');return change({rides:dedupe(data().rides,a)})}
  const a=Array.isArray(value)?value:value.days;if(!Array.isArray(a)||!a.length)throw Error('Expected an array of daily totals');let next={...data().nutrition};for(const item of a){const {date,...v}=item;if(!validDate(date)||!validNut(v))throw Error('Invalid nutrition date or units');next[date]={...next[date],...v}}return change({nutrition:next});
 }
-function integrationPanel(kind){const cfg=getConfig(),label=kind==='google'?'Google Calendar':'Strava';return section('Automatic '+label,'<p class="notice">Optional separate integration Worker. No change to the WHOOP backend. Requires provider credentials and authorization.</p>'+form('life-bridge-'+kind,field('Integration Worker URL','url','url',cfg.url||'','required')+field('Private integration key','key','password','','required minlength="32" autocomplete="off"'),'Save integration settings')+(cfg.url?'<div class="life-actions"><button class="btn secondary" data-life-connect="'+kind+'">Authorize '+label+'</button><button class="btn secondary" data-life-sync="'+kind+'">Sync now</button><button class="btn danger" data-life-disconnect="'+kind+'">Disconnect</button></div>':'')+'<p class="notice"><a href="https://github.com/DallasGiles/Daily/blob/main/INTEGRATIONS.md" target="_blank" rel="noopener">Automatic integration instructions</a></p>')}
-async function bridge(kind,action){const cfg=getConfig();if(!cfg.url||!cfg.key)return message('Save integration settings first.');
- try{message('Contacting integration Worker…');let params=action==='data'?'?date='+current():'';const r=await fetch(cfg.url+'/'+kind+'/'+action+params,{method:action==='data'?'GET':'POST',headers:{Authorization:'Bearer '+cfg.key},cache:'no-store',credentials:'omit',redirect:'error',signal:AbortSignal.timeout(30000)}),v=await r.json();if(!r.ok)throw Error(v.error||'Integration failed');
+function integrationPanel(kind){const cfg=getConfig(),label=kind==='google'?'Google Calendar':'Strava';return section('Automatic '+label,'<p class="notice">Optional separate integration Worker. No change to the WHOOP backend. Requires provider credentials and authorization. Google syncs once per day when opened; Strava refreshes on demand.</p>'+form('life-bridge-'+kind,field('Integration Worker URL','url','url',cfg.url||'','required')+field('Private integration key','key','password','','required minlength="32" autocomplete="off"'),'Save integration settings')+(cfg.url?'<div class="life-actions"><button class="btn secondary" data-life-connect="'+kind+'">Authorize '+label+'</button><button class="btn secondary" data-life-sync="'+kind+'">Sync now</button><button class="btn danger" data-life-disconnect="'+kind+'">Disconnect</button></div>':'')+'<p class="notice"><a href="https://github.com/DallasGiles/Daily/blob/main/INTEGRATIONS.md" target="_blank" rel="noopener">Automatic integration instructions</a></p>')}
+let syncing=new Set();
+function setProvider(kind,enabled){const cfg=getConfig();if(!cfg.url)return;try{localStorage.setItem(S,JSON.stringify({...cfg,enabled:{...(cfg.enabled||{}),[kind]:enabled}}))}catch{}}
+function setSyncDate(kind){const cfg=getConfig();if(!cfg.url)return;try{localStorage.setItem(S,JSON.stringify({...cfg,lastSync:{...(cfg.lastSync||{}),[kind]:current()}}))}catch{}}
+async function bridge(kind,action,quiet=false){const cfg=getConfig();if(!cfg.url||!cfg.key)return quiet?undefined:message('Save integration settings first.');
+ if(syncing.has(kind))return;syncing.add(kind);
+ try{if(!quiet)message('Contacting integration Worker…');let params=action==='data'?'?'+new URLSearchParams({date:current(),tz:Intl.DateTimeFormat().resolvedOptions().timeZone||'America/Denver'}):'';const r=await fetch(cfg.url+'/'+kind+'/'+action+params,{method:action==='data'?'GET':'POST',headers:{Authorization:'Bearer '+cfg.key},cache:'no-store',credentials:'omit',redirect:'error',signal:AbortSignal.timeout(30000)}),v=await r.json();if(!r.ok){if(v.disconnected===true){setProvider(kind,false);if(kind==='strava')change({rides:data().rides.filter(x=>!x.id.startsWith('strava:'))});mount()}throw Error(v.error||'Integration failed');}
  if(action==='connect'){const u=new URL(v.url),allowed=kind==='google'?'https://accounts.google.com':'https://www.strava.com';if(u.origin!==allowed)throw Error('Unexpected provider URL');location.assign(u.href);return}
  if(action==='data'){
  const key=kind==='google'?'events':'rides',items=v[key],valid=kind==='google'?validEvent:validRide;
  if(!Array.isArray(items)||!items.every(valid))throw Error('Invalid provider response');
  let local=data()[key];if(kind==='google'&&v.complete===true){local=local.filter(x=>!(x.id.startsWith('google:')&&x.date>=current()&&x.date<=shift(current(),14)))}
- if(change({[key]:dedupe(local,items)})){mount();message('Synced '+items.length+' items.')}
- }else if(action==='disconnect')message('Disconnected from provider. Imported records remain on device.');
- }catch(e){message(e.message||'Integration unavailable')}}
+ if(kind==='strava'&&v.complete===true)local=local.filter(x=>!(x.id.startsWith('strava:')&&x.date>=shift(current(),-30)&&x.date<=current()));
+ if(change({[key]:dedupe(local,items)})){setProvider(kind,true);setSyncDate(kind);mount();if(!quiet)message('Synced '+items.length+' items.')}
+ }else if(action==='disconnect'){setProvider(kind,false);const key=kind==='google'?'events':'rides',prefix=kind==='google'?'google:':'strava:';change({[key]:data()[key].filter(x=>!x.id.startsWith(prefix))});mount();message('Disconnected and removed provider records from this device.')}
+ }catch(e){if(!quiet)message(e.message||'Integration unavailable')}finally{syncing.delete(kind)}}
 const style=document.createElement('style');style.textContent='.life-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px 10px;margin:15px 0}.life-grid strong{display:block;font-size:19px;overflow-wrap:anywhere;letter-spacing:-.4px}.life-grid small{font-size:11px}.life-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}.life-actions .btn{flex:1;font-size:13px}.life-small{font-size:12px;padding:7px 9px}.life-big{font-size:28px;font-weight:750;letter-spacing:-.8px}.life-bars{display:grid;grid-template-columns:repeat(7,1fr);gap:6px;text-align:center;margin:8px 0}.life-bars small{font-size:10px}.life-track{height:52px;background:var(--line);border-radius:6px;display:flex;align-items:flex-end;overflow:hidden}.life-track i{background:var(--green);width:100%;border-radius:5px}.life-trend{margin-top:18px}.field textarea{width:100%;display:block;margin-top:6px;padding:10px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink);font:inherit;resize:vertical}.card a{color:var(--green)}';
 document.head.append(style);
 function mount(){todayView();plannerView();healthView();trainingView();nutritionView();historyView()}
@@ -86,7 +91,7 @@ window.DaymarkLife={mount,validate};
 document.addEventListener('daymark:whoop',()=>{if(by('life-health'))healthView();if(by('life-history'))historyView()});
 document.addEventListener('click',e=>{let b=e.target.closest('button');if(!b)return;
  for(const [attr,k] of [['lifeDeleteEvent','events'],['lifeDeleteRide','rides']])if(b.dataset[attr]!==undefined&&confirm('Remove this entry?')){if(change({[k]:data()[k].filter(x=>x.id!==b.dataset[attr])}))mount()}
- if(b.dataset.lifeConnect)bridge(b.dataset.lifeConnect,'connect');if(b.dataset.lifeSync)bridge(b.dataset.lifeSync,'data');if(b.dataset.lifeDisconnect&&confirm('Disconnect provider?'))bridge(b.dataset.lifeDisconnect,'disconnect');
+ if(b.dataset.lifeConnect)bridge(b.dataset.lifeConnect,'connect');if(b.dataset.lifeSync)bridge(b.dataset.lifeSync,'data');if(b.dataset.lifeDisconnect&&confirm('Disconnect provider and remove its imported records from this device?'))bridge(b.dataset.lifeDisconnect,'disconnect');
 });
 document.addEventListener('submit',e=>{const f=e.target,id=f.id;if(!id.startsWith('life-'))return;e.preventDefault();const a=Object.fromEntries(new FormData(f)),d=data();let ok=false;
  try{
@@ -96,11 +101,13 @@ document.addEventListener('submit',e=>{const f=e.target,id=f.id;if(!id.startsWit
  else if(id==='life-review'){ok=change({reviews:{...d.reviews,[current()]:{mood:Number(a.mood),note:a.note.trim()}}})}
  else if(id==='life-sleep'){ok=change({sleep:{wake:a.wake,hours:Number(a.hours),buffer:Number(a.buffer)}})}
  else if(id.startsWith('life-paste-')){ok=importData(id.slice(11),a.json)}
- else if(id.startsWith('life-bridge-')){const u=new URL(a.url);if(u.protocol!=='https:'||!u.hostname.endsWith('.workers.dev')||u.pathname!=='/'||u.username||u.password||u.search||u.hash||a.key.length<32)throw Error('Use the HTTPS Worker origin and a private key of at least 32 characters.');localStorage.setItem(S,JSON.stringify({url:u.origin,key:a.key}));ok=true}
+ else if(id.startsWith('life-bridge-')){const u=new URL(a.url);if(u.protocol!=='https:'||!u.hostname.endsWith('.workers.dev')||u.pathname!=='/'||u.username||u.password||u.search||u.hash||a.key.length<32)throw Error('Use the HTTPS Worker origin and a private key of at least 32 characters.');const old=getConfig();localStorage.setItem(S,JSON.stringify({...(old.url===u.origin&&old.key===a.key?old:{}),url:u.origin,key:a.key}));ok=true}
  if(ok){mount();message('Saved')}
  }catch(err){message(err.message||'Could not save')}
 });
 document.addEventListener('change',async e=>{const kind=e.target.dataset.lifeImport,f=e.target.files?.[0];if(!kind||!f)return;try{if(f.size>5000000)throw Error('File too large; split into smaller exports.');if(importData(kind,await f.text())){mount();message('Import complete')}}catch(err){message(err.message||'Import failed')}});
 const callback=new URL(location.href).searchParams.get('integration');if(callback){const u=new URL(location.href);u.searchParams.delete('integration');window.history.replaceState(null,'',u.href);if(['google','strava'].includes(callback))bridge(callback,'data');else message('Authorization did not complete. Try again.')}
-mount();
+function autoSync(){const c=getConfig();if(c.enabled?.google&&c.lastSync?.google!==current())bridge('google','data',true)}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)autoSync()});
+mount();if(!callback)autoSync();
 })();
