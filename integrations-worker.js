@@ -1,0 +1,64 @@
+// Optional Daymark integration bridge. Separate from the working WHOOP Worker.
+const APP='https://dallasgiles.github.io/Daily/', ORIGIN=new URL(APP).origin;
+const hdr={'Cache-Control':'no-store','Referrer-Policy':'no-referrer','Access-Control-Allow-Origin':ORIGIN,'Vary':'Origin','Access-Control-Allow-Headers':'Authorization,Content-Type','Access-Control-Allow-Methods':'GET,POST,OPTIONS'};
+const json=(d,status=200)=>new Response(JSON.stringify(d),{status,headers:{...hdr,'Content-Type':'application/json'}});
+const redir=v=>new Response(null,{status:303,headers:{...hdr,Location:APP+'?integration='+encodeURIComponent(v)}});
+const digest=async s=>new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(s)));
+async function auth(req,e){const a=req.headers.get('Authorization')||'';if(!e.INTEGRATION_KEY||e.INTEGRATION_KEY.length<32||!a.startsWith('Bearer '))return false;const x=await digest(a.slice(7)),y=await digest(e.INTEGRATION_KEY);let z=0;for(let i=0;i<x.length;i++)z|=x[i]^y[i];return z===0}
+const providers={
+ google:{auth:'https://accounts.google.com/o/oauth2/v2/auth',token:'https://oauth2.googleapis.com/token',scope:'https://www.googleapis.com/auth/calendar.events.readonly',id:'GOOGLE_CLIENT_ID',secret:'GOOGLE_CLIENT_SECRET'},
+ strava:{auth:'https://www.strava.com/oauth/authorize',token:'https://www.strava.com/oauth/token',scope:'activity:read_all',id:'STRAVA_CLIENT_ID',secret:'STRAVA_CLIENT_SECRET'}
+};
+async function init(db){await db.batch([db.prepare('CREATE TABLE IF NOT EXISTS life_state (id TEXT PRIMARY KEY, provider TEXT NOT NULL, expiry INTEGER NOT NULL)'),db.prepare('CREATE TABLE IF NOT EXISTS life_tokens (provider TEXT PRIMARY KEY, access TEXT NOT NULL, refresh TEXT NOT NULL, expiry INTEGER NOT NULL, athlete TEXT, lease INTEGER NOT NULL DEFAULT 0)')])}
+function callback(e,p){return new URL('/'+p+'/callback',e.WORKER_ORIGIN).href}
+async function token(e,p,fields,old){const cfg=providers[p],r=await fetch(cfg.token,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({client_id:e[cfg.id],client_secret:e[cfg.secret],...fields})});if(!r.ok)throw Error('Token exchange failed ('+r.status+')');const t=await r.json();const refresh=t.refresh_token||old?.refresh;if(!t.access_token||!refresh||!Number.isFinite(Number(t.expires_in)))throw Error('Token response incomplete');return {access:t.access_token,refresh,expiry:Date.now()+Number(t.expires_in)*1000,athlete:t.athlete?.id!=null?String(t.athlete.id):old?.athlete||null}}
+async function access(e,p){let row=await e.DB.prepare('SELECT * FROM life_tokens WHERE provider=?').bind(p).first(),now=Date.now();if(!row)return null;if(row.expiry>now+60000)return row.access;const lease=now+90000;const lock=await e.DB.prepare('UPDATE life_tokens SET lease=? WHERE provider=? AND lease<? AND expiry<=?').bind(lease,p,now,now+60000).run();if(!lock.meta.changes)throw Error('Sync in progress; retry shortly');try{row=await e.DB.prepare('SELECT * FROM life_tokens WHERE provider=? AND lease=?').bind(p,lease).first();if(!row)return null;const t=await token(e,p,{grant_type:'refresh_token',refresh_token:row.refresh},row);const save=await e.DB.prepare('UPDATE life_tokens SET access=?,refresh=?,expiry=?,athlete=?,lease=0 WHERE provider=? AND lease=?').bind(t.access,t.refresh,t.expiry,t.athlete,p,lease).run();return save.meta.changes?t.access:null}catch(err){await e.DB.prepare('UPDATE life_tokens SET lease=0 WHERE provider=? AND lease=?').bind(p,lease).run();throw err}}
+async function api(url,a){const r=await fetch(url,{headers:{Authorization:'Bearer '+a,Accept:'application/json'}});if(!r.ok)throw Error('Provider request failed ('+r.status+')');return r.json()}
+function dayShift(s,n){const d=new Date(s+'T12:00:00Z');d.setUTCDate(d.getUTCDate()+n);return d.toISOString().slice(0,10)}
+function zoned(iso,tz){const parts=new Intl.DateTimeFormat('en-CA',{timeZone:tz,year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(new Date(iso));const o=Object.fromEntries(parts.map(x=>[x.type,x.value]));return {date:o.year+'-'+o.month+'-'+o.day,time:o.hour+':'+o.minute}}
+async function calendar(a,day,tz){
+ const lo=dayShift(day,-1)+'T00:00:00Z',hi=dayShift(day,16)+'T00:00:00Z',last=dayShift(day,14);let events=[],page='',complete=true;
+ for(let i=0;i<5;i++){let u=new URL('https://www.googleapis.com/calendar/v3/calendars/primary/events');u.search=new URLSearchParams({timeMin:lo,timeMax:hi,singleEvents:'true',orderBy:'startTime',maxResults:'250',timeZone:tz,...(page?{pageToken:page}:{})});const r=await api(u,a);
+ for(const x of r.items||[]){if(x.status==='cancelled'||!x.start||!x.end)continue;
+ const start=x.start.date?{date:x.start.date,time:''}:zoned(x.start.dateTime,tz),end=x.end.date?{date:dayShift(x.end.date,-1),time:''}:zoned(x.end.dateTime,tz);
+ const from=start.date<day?day:start.date,to=end.date>last?last:end.date;
+ for(let d=from;d<=to;d=dayShift(d,1)){if(d!==start.date&&d===end.date&&end.time==='00:00')continue;events.push({id:'google:'+String(x.id).slice(0,125)+':'+d,title:String(x.summary||'Busy').slice(0,120),date:d,start:d===start.date?start.time:'',end:d===end.date?end.time:''})}
+ }page=r.nextPageToken||'';if(!page)break;if(i===4)complete=false}
+ return {events,complete};
+}
+const good=x=>typeof x==='number'&&Number.isFinite(x);
+async function rides(a,day){const after=Math.floor(new Date(dayShift(day,-30)+'T00:00:00Z').getTime()/1000);let out=[],complete=true;
+ for(let page=1;page<=3;page++){const u=new URL('https://api-v3.strava.com/api/v3/athlete/activities');u.search=new URLSearchParams({after:String(after),per_page:'100',page:String(page)});let rows=await api(u,a);if(!Array.isArray(rows))throw Error('Unexpected activities response');for(const x of rows){if(!['Ride','VirtualRide','MountainBikeRide','GravelRide','EBikeRide','EMountainBikeRide','Velomobile','Handcycle'].includes(x.sport_type||x.type))continue;const date=String(x.start_date_local||x.start_date||'').slice(0,10);if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||!good(x.distance)||!good(x.moving_time))continue;out.push({id:'strava:'+String(x.id_str||x.id),name:String(x.name||'Ride').slice(0,120),date,miles:x.distance/1609.344,minutes:x.moving_time/60,watts:good(x.average_watts)?x.average_watts:null})}if(rows.length<100)break;if(page===3)complete=false}return {rides:out,complete}}
+export default {async fetch(req,e){const url=new URL(req.url),parts=url.pathname.split('/').filter(Boolean),[p,action]=parts;
+ if(req.method==='OPTIONS')return new Response(null,{status:204,headers:hdr});
+ if(url.pathname==='/')return json({service:'Daymark integrations',ready:Boolean(e.DB&&e.INTEGRATION_KEY?.length>=32&&e.WORKER_ORIGIN)});
+ if(!e.DB||!e.INTEGRATION_KEY||e.INTEGRATION_KEY.length<32||!e.WORKER_ORIGIN)return json({error:'Integration Worker configuration incomplete'},503);
+ try{
+ if(p==='strava'&&action==='webhook'){
+ if(req.method==='GET'&&e.STRAVA_VERIFY_TOKEN&&url.searchParams.get('hub.verify_token')===e.STRAVA_VERIFY_TOKEN&&url.searchParams.get('hub.mode')==='subscribe')return json({'hub.challenge':url.searchParams.get('hub.challenge')});
+ if(req.method==='POST'&&e.STRAVA_SUBSCRIPTION_ID){const v=await req.json();if(String(v.subscription_id)!==String(e.STRAVA_SUBSCRIPTION_ID))return json({error:'Unknown subscription'},403);if(v.object_type==='athlete'&&v.aspect_type==='update'&&v.updates?.authorized==='false'){await init(e.DB);await e.DB.prepare('DELETE FROM life_tokens WHERE provider=? AND athlete=?').bind('strava',String(v.owner_id)).run()}return json({ok:true})}
+ return json({error:'Invalid webhook'},403)}
+ if(!Object.hasOwn(providers,p)||parts.length!==2)return json({error:'Not found'},404);
+ const cfg=providers[p];if(!e[cfg.id]||!e[cfg.secret])return json({error:p+' credentials not configured'},503);
+ if(action==='callback'&&req.method==='GET'){
+ await init(e.DB);const state=url.searchParams.get('state')||'',code=url.searchParams.get('code');
+ const result=await e.DB.prepare('DELETE FROM life_state WHERE id=? AND provider=? AND expiry>?').bind(state,p,Date.now()).run();if(!result.meta.changes||!code)return redir('denied');
+ if(p==='strava'&&!String(url.searchParams.get('scope')||'').split(',').includes('activity:read_all'))return redir('denied');
+ const t=await token(e,p,{grant_type:'authorization_code',code,redirect_uri:callback(e,p)});
+ await e.DB.prepare('INSERT OR REPLACE INTO life_tokens (provider,access,refresh,expiry,athlete,lease) VALUES (?,?,?,?,?,0)').bind(p,t.access,t.refresh,t.expiry,t.athlete).run();return redir(p)}
+ if(!await auth(req,e))return json({error:'Invalid integration key'},401);
+ await init(e.DB);
+ if(action==='connect'&&req.method==='POST'){
+ const state=Array.from(crypto.getRandomValues(new Uint8Array(32)),b=>b.toString(16).padStart(2,'0')).join('');
+ await e.DB.batch([e.DB.prepare('DELETE FROM life_state WHERE provider=? OR expiry<?').bind(p,Date.now()),e.DB.prepare('INSERT INTO life_state VALUES (?,?,?)').bind(state,p,Date.now()+600000)]);
+ const u=new URL(cfg.auth);u.search=new URLSearchParams({client_id:e[cfg.id],redirect_uri:callback(e,p),response_type:'code',scope:cfg.scope,state,...(p==='google'?{access_type:'offline',prompt:'consent'}:{approval_prompt:'force'})});return json({url:u.href})}
+ if(action==='disconnect'&&req.method==='POST'){
+ const row=await e.DB.prepare('SELECT * FROM life_tokens WHERE provider=?').bind(p).first();
+ if(row){if(p==='google'){const r=await fetch('https://oauth2.googleapis.com/revoke',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({token:row.refresh})});if(!r.ok&&r.status!==400)return json({error:'Provider revocation failed'},502)}else{const a=await access(e,p);if(a){const r=await fetch('https://www.strava.com/oauth/deauthorize',{method:'POST',headers:{Authorization:'Bearer '+a}});if(!r.ok&&r.status!==401)return json({error:'Provider revocation failed'},502)}}}
+ await e.DB.batch([e.DB.prepare('DELETE FROM life_tokens WHERE provider=?').bind(p),e.DB.prepare('DELETE FROM life_state WHERE provider=?').bind(p)]);return json({ok:true})}
+ if(action==='data'&&req.method==='GET'){const day=url.searchParams.get('date'),tz=url.searchParams.get('tz')||'America/Denver';if(!/^\d{4}-\d{2}-\d{2}$/.test(day||'')||!Number.isFinite(Date.parse(day)))return json({error:'Invalid date'},400);try{new Intl.DateTimeFormat('en',{timeZone:tz})}catch{return json({error:'Invalid time zone'},400)}
+ const a=await access(e,p);if(!a)return json({error:'Provider not connected. Authorize first.',disconnected:true},409);
+ return json(p==='google'?await calendar(a,day,tz):await rides(a,day))}
+ return json({error:'Not found'},404);
+ }catch(err){if(action==='callback')return redir('denied');return json({error:'Integration failed. Check authorization and Worker configuration.'},502)}
+}};
