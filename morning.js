@@ -24,6 +24,7 @@ function climate(){return wx&&same(wx.place,place)?wx.forecast:null}
 function weatherView(){
  const node=$id('dm-weather');if(!node)return;
  const f=climate(),c=f?.current,d=f?.daily,h=f?.hourly,aq=wx?.air;
+if(tab==='today'){node.innerHTML=c?'<section class="card home-compact"><div style="display:flex;align-items:center;gap:10px"><span class="dm-weather-icon">'+weatherIcon(c.weather_code)+'</span><div><div class="dm-big">'+round(c.temperature_2m,'°')+'</div><small>'+E(place.name)+' · '+E(weatherLabel(c.weather_code))+'</small></div></div><div style="text-align:right"><b>H '+round(d?.temperature_2m_max?.[0],'°')+' / L '+round(d?.temperature_2m_min?.[0],'°')+'</b><br><small>Wind '+round(c.wind_speed_10m,' mph')+'</small><br><button class="btn secondary dm-small" data-tab="weather-settings">Details</button>'+(!freshWeather()?'<br><small>Cached forecast</small>':'')+'</div></section>':'';return;}
  const hrs=h?.time?.map((t,i)=>({t,i})).filter(x=>x.t>=String(c?.time||'').slice(0,13)+':00').slice(0,8)||[];
  let body=c?'<div class="dm-weather-head"><span class="dm-weather-icon">'+weatherIcon(c.weather_code)+'</span><div><div class="dm-big">'+round(c.temperature_2m,'°')+'</div><b>'+E(weatherLabel(c.weather_code))+'</b><br><small>Feels like '+round(c.apparent_temperature,'°')+' · H '+round(d?.temperature_2m_max?.[0],'°')+' / L '+round(d?.temperature_2m_min?.[0],'°')+'</small></div></div>'+
  '<div class="dm-grid">'+[
@@ -71,7 +72,7 @@ function metricDay(m){let d=new Date(m?.sleepEnd||m?.cycleStart||'');return Numb
 function metricFresh(m,k){return m&&metricDay(m)===k&&Number.isFinite(Date.parse(m.updated))&&Date.now()-Date.parse(m.updated)<12*60*60*1000}
 function tone(v,hi,mid){return !n(v)?'neutral':v>=hi?'good':v>=mid?'warn':'low'}
 function healthView(){const el=$id('dm-health-summary');if(!el)return;const m=get(MET);const k=dateLocal();const fresh=metricFresh(m,k);
- const cells=m?[
+ if(!m){el.innerHTML='';return;}const cells=m?[
  ['Recovery',round(m.recovery,'%'),tone(m.recovery,67,34)],
  ['Sleep',round(m.sleepPerformance,'%'),tone(m.sleepPerformance,85,70)],
  ['Strain',n(m.strain)?m.strain.toFixed(1):'—','info']]:[];
@@ -84,7 +85,7 @@ function briefing(m,w,k,open,now){
   else if(m.recovery>=34)out.push('Recovery is moderate. Keep an eye on how you feel and adjust planned intensity if needed.');
   else out.push('Recovery is low. Consider an easy day or rest, especially if you feel unusually fatigued.');
   if(n(m.sleepPerformance)&&m.sleepPerformance<70)out.push('Sleep performance is low; prioritize a consistent bedtime tonight.');
- }else out.push('Today’s WHOOP recovery is not available yet. Check your Health tab after syncing.');
+ }else if(m)out.push('Today’s WHOOP recovery is not available yet. Check Health after syncing.');
  if(w&&now-w.saved<maxAge&&w.forecast?.current){
  const c=w.forecast.current,d=w.forecast.daily,aq=w.air?.us_aqi;
  const wind=c.wind_gusts_10m,precip=d?.precipitation_probability_max?.[0];
@@ -96,14 +97,14 @@ function briefing(m,w,k,open,now){
  if(cautions.length)out.push('For an outdoor ride, watch for '+cautions.join(', ')+'. Check actual road conditions before deciding.');
  else out.push('No major weather flags in these selected metrics; check local roads and the hourly forecast before riding.');
  if(n(d?.uv_index_max?.[0])&&d.uv_index_max[0]>=3)out.push('UV index is forecast to reach '+Math.round(d.uv_index_max[0])+'. Remember sun protection.');
- }else out.push('Weather is not fresh yet; refresh the forecast before planning outdoor activity.');
+ }
  if(open>0)out.push('You have '+open+' unfinished '+(open===1?'priority':'priorities')+' today.');
- else out.push('Choose today’s top priorities, or enjoy the progress you have made.');
+
  return out;
 }
 function briefView(){const el=$id('dm-brief');if(!el)return;const k=dateLocal(),p=getPriorities(k),m=get(MET);
  const notes=briefing(m,same(wx?.place,place)?wx:null,k,p.filter(x=>!x.done).length,Date.now());
- el.innerHTML='<section class="card dm-brief"><div class="eyebrow">YOUR DAILY BRIEFING</div><h2>Make today count.</h2>'+notes.map(x=>'<p>'+E(x)+'</p>').join('')+'<small>Rule-based guidance, not a medical assessment.</small></section>';
+ if(!notes.length){el.innerHTML='';return;}el.innerHTML='<section class="card dm-brief"><div class="eyebrow">YOUR DAILY BRIEFING</div><h2>Make today count.</h2>'+notes.map(x=>'<p>'+E(x)+'</p>').join('')+'<small>Rule-based guidance, not a medical assessment.</small></section>';
 }
 const style=document.createElement('style');style.textContent='.dm-brief{background:var(--soft);border-color:var(--line)}.dm-brief h2{margin:5px 0 12px;font-size:23px}.dm-brief p{font-size:15px;line-height:1.45}.dm-small{font-size:12px;padding:8px 10px;white-space:nowrap}.dm-weather-head{display:flex;align-items:center;gap:15px;margin:20px 0}.dm-weather-icon{font-size:47px;color:#b88620}.dm-big{font-weight:750;font-size:44px;line-height:1;letter-spacing:-2px}.dm-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:15px 10px;margin:16px 0}.dm-grid b{display:block;overflow-wrap:anywhere;font-size:14px}.dm-readiness b{font-size:25px;letter-spacing:-.7px}.dm-good{color:#177746}.dm-warn{color:#916400}.dm-low{color:#bd343d}.dm-info{color:#2966a0}.dm-neutral{color:var(--muted)}.dm-hours{display:flex;gap:9px;overflow-x:auto;padding:10px 0;scrollbar-width:thin}.dm-hours>div{flex:0 0 61px;text-align:center;display:grid;gap:4px;padding:9px 4px;border-radius:12px;background:var(--bg)}.dm-hours span{font-size:22px}.dm-hours small{font-size:10px}.dm-priority{display:flex;align-items:center;gap:8px;border-top:1px solid var(--line)}.dm-priority .task{border:0;margin:0;min-width:0}.dm-priority .taskname{overflow-wrap:anywhere}.dm-add{display:flex;align-items:center;gap:8px}.dm-add .field{flex:1;min-width:0}.dm-add input{margin:0}.dm-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}#dm-weather a{color:var(--green)}@media(prefers-color-scheme:dark){.dm-good{color:#63d899}.dm-warn{color:#f2ca58}.dm-low{color:#ff8585}.dm-info{color:#8cbdf2}}';
 document.head.append(style);

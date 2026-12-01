@@ -61,19 +61,19 @@ if(metrics)record(metrics);
 function draw(){
  document.dispatchEvent(new Event('daymark:whoop'));
  const target=document.getElementById('whoop-panel');
- if(!target)return;
+ if(!target)return;const managing=tab==='whoop-settings';if(!managing&&!metrics){target.innerHTML='';target.hidden=true;return}target.hidden=false;
  const cells=metrics?[
  ['Recovery',num(metrics.recovery,'%'),recoveryZone(metrics.recovery)],['Sleep score',num(metrics.sleepPerformance,'%'),sleepZone(metrics.sleepPerformance)],['Strain',num(metrics.strain,'',1),strainZone(metrics.strain,metrics.recovery)],
  ['HRV',num(metrics.hrv,' ms'),personalZone(metrics.hrv,baseline(metrics,'hrv'),'hrv')],['Resting HR',num(metrics.restingHR,' bpm'),personalZone(metrics.restingHR,baseline(metrics,'restingHR'),'restingHR')],['Sleep',isNum(metrics.sleepMinutes)?Math.floor(metrics.sleepMinutes/60)+'h '+Math.floor(metrics.sleepMinutes%60)+'m':'—',['info','Duration']],
  ['Calories',num(metrics.calories,' kcal'),['neutral','Energy expenditure']]
  ]:[];
  const timestamp=metrics?.updated?new Date(metrics.updated).toLocaleString():'';
- target.innerHTML='<div class="row"><h2>WHOOP / Health</h2><button type="button" class="btn secondary" data-whoop="settings" style="padding:7px 10px;font-size:12px">Settings</button></div>'+
+ target.innerHTML='<div class="row"><h2>WHOOP / Health</h2>'+(managing?'<button type="button" class="btn secondary" data-whoop="settings" style="padding:7px 10px;font-size:12px">Edit connection</button>':'')+'</div>'+
  (cells.length?'<div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:18px 0">'+cells.map(([label,val,[tone,note]])=>'<div><small>'+safe(label)+'</small><div class="wm-value wm-'+tone+'">'+safe(val)+'</div><small class="wm-note">'+safe(note)+'</small></div>').join('')+'</div><small>Latest cycle: '+safe(new Date(metrics.cycleStart).toLocaleDateString())+' · Updated '+safe(timestamp)+'</small><p class="notice">HRV and resting HR use your prior 30 days of saved readings (7 days minimum). Strain zones are estimates based on recovery, not a live WHOOP target.</p>':'<p class="muted">Connect WHOOP to see recovery, sleep and strain alongside your routines.</p>')+
  (config?'<button class="btn secondary full" type="button" data-whoop="refresh" '+(busy?'disabled':'')+'>'+(busy?'Syncing…':'Refresh WHOOP data')+'</button>':'')+
  (error?'<p class="notice" role="status">'+safe(error)+'</p>':'')+
- ((!config||settingsOpen)?'<form id="whoop-form"><label class="field">Worker URL<input type="url" name="url" required placeholder="https://daymark-whoop.example.workers.dev" value="'+safe(config?.url||'')+'"></label><label class="field">Private Daymark access key<input type="password" name="key" required minlength="32" autocomplete="off" placeholder="Your private key" value=""></label><p class="notice">Stored on this device only, separate from backups. Never use your WHOOP password or client secret here.</p><button class="btn full" type="submit" '+(busy?'disabled':'')+'>Save connection settings</button></form>':'')+
- (config?'<button class="btn secondary full" type="button" data-whoop="connect" '+(busy?'disabled':'')+'>Authorize WHOOP</button><button class="btn danger full" type="button" data-whoop="disconnect" '+(busy?'disabled':'')+'>Disconnect WHOOP</button><button class="btn secondary full" type="button" data-whoop="forget" '+(busy?'disabled':'')+'>Clear this device’s connection</button>':'');
+ ((managing&&(!config||settingsOpen))?'<form id="whoop-form"><label class="field">Worker URL<input type="url" name="url" required placeholder="https://daymark-whoop.example.workers.dev" value="'+safe(config?.url||'')+'"></label><label class="field">Private Daymark access key<input type="password" name="key" required minlength="32" autocomplete="off" placeholder="Your private key" value=""></label><p class="notice">Stored on this device only, separate from backups. Never use your WHOOP password or client secret here.</p><button class="btn full" type="submit" '+(busy?'disabled':'')+'>Save connection settings</button></form>':'')+
+ (managing&&config?'<button class="btn secondary full" type="button" data-whoop="connect" '+(busy?'disabled':'')+'>Authorize WHOOP</button><button class="btn danger full" type="button" data-whoop="disconnect" '+(busy?'disabled':'')+'>Disconnect WHOOP</button><button class="btn secondary full" type="button" data-whoop="forget" '+(busy?'disabled':'')+'>Clear this device’s connection</button>':'');
 }
 async function request(path,method='GET'){
  if(!config)throw Error('Save connection settings first.');
@@ -108,10 +108,10 @@ document.addEventListener('submit',e=>{
 });
 const app=document.querySelector('#app');
 if(!app)return;
-function mount(){if(document.querySelector('.nav [data-tab="health"]')?.getAttribute('aria-current')!=='page')return;
+function mount(){if(!['health','whoop-settings'].includes(tab))return;
  if(document.getElementById('whoop-panel'))return;
  const panel=document.createElement('section');panel.id='whoop-panel';panel.className='card';
- const detail=document.getElementById('dm-health-detail');if(detail)detail.before(panel);else app.append(panel);draw();
+ const detail=document.getElementById(tab==='whoop-settings'?'dm-whoop-settings':'dm-health-detail');if(detail)detail.before(panel);else app.append(panel);draw();
 }
 new MutationObserver(mount).observe(app,{childList:true});mount();
 const result=new URL(location.href).searchParams.get('whoop');
