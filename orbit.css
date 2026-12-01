@@ -1,0 +1,51 @@
+/* Daymark / Orbit — cinematic, local-only interface */
+:root{color-scheme:dark;--bg:#08090d;--card:#101116;--ink:#f4f3ef;--muted:#a1a3ae;--line:#282a33;--green:#73dfab;--soft:#182720;--shadow:0 12px 36px #0005;--gold:#e8c58e;--blue:#82baff;--purple:#bc9afa}
+html{background:#08090d}
+body{background:radial-gradient(ellipse at 50% 0%,#1a1820 0%,#08090d 42%);min-height:100dvh;font-family:-apple-system,BlinkMacSystemFont,"SF Pro Display",system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+main{max-width:660px;padding-top:calc(env(safe-area-inset-top) + 23px)}
+.eyebrow{color:#a7a1b1;font-size:10px;letter-spacing:2.3px}
+h1{font-size:35px;letter-spacing:-1.7px;font-weight:620}
+h2{font-size:18px;font-weight:620;letter-spacing:-.35px}
+.card{background:linear-gradient(145deg,#17181e,#101116 72%);border:1px solid #292a33;border-radius:20px;padding:17px;box-shadow:0 12px 30px #0003}
+.card small,.muted,.notice{color:#a1a3ae}.card a{color:var(--blue)}
+.pill{background:#1b3027;color:#8be5b5;border:1px solid #294237}
+.btn{background:#e7d5b8;color:#17130f;border-radius:12px;box-shadow:none}
+.btn.secondary{background:#1c202a;color:#e3e3ec;border:1px solid #353742}.btn.danger{background:#21181e;color:#ff9a9a;border-color:#49313a}
+.nav{background:#101116e8;border-top:1px solid #272932;backdrop-filter:blur(22px);-webkit-backdrop-filter:blur(22px);padding:9px 12px calc(env(safe-area-inset-bottom) + 9px)}
+.nav button{color:#8b8d9b;font-size:10px;letter-spacing:.1px}
+.nav button[aria-current=page]{color:#f1d1a0}
+.nav button[aria-current=page] span{text-shadow:0 0 14px #f5cb9160}
+.field input,.field select,.field textarea{background:#0c0d12;color:var(--ink);border-color:#32333e}
+.task[aria-pressed=true] .tick{background:#78dca9;border-color:#78dca9;color:#0b1b13}
+.ring{background:conic-gradient(#e5c28d var(--pct),#2a2a32 0)}.ring>div{background:#101116}
+.dm-brief{background:linear-gradient(135deg,#1d1a20,#12151c);border-color:#343039}
+.dm-brief h2{font-size:21px}.dm-brief p{color:#dddce4}
+.dm-good,#whoop-panel .wm-good{color:#73dfab!important}.dm-warn,#whoop-panel .wm-warn{color:#f1c46e!important}.dm-low,#whoop-panel .wm-low{color:#ff858e!important}.dm-info,#whoop-panel .wm-info{color:#8abaff!important}
+.life-track i,.bar i{background:linear-gradient(0deg,#7758c9,#c5a5ff)}
+.life-bars small{font-variant-numeric:tabular-nums}
+.release-tag{font:10px ui-monospace,SFMono-Regular,monospace;letter-spacing:.5px;color:#8c8b98}
+.orbit-shell{position:relative;isolation:isolate;overflow:hidden;min-height:355px;padding:0!important;background:#08090d!important;border:1px solid #282832;border-radius:24px}
+.orbit-head{position:absolute;top:15px;left:15px;right:15px;display:flex;justify-content:space-between;align-items:center;z-index:3;pointer-events:none}
+.orbit-head span{font:10px ui-monospace,SFMono-Regular,monospace;text-transform:uppercase;letter-spacing:1.6px;color:#b3b0bf}
+.orbit-live{color:#80d9ad!important;letter-spacing:1px!important}.orbit-live::before{content:"";display:inline-block;width:6px;height:6px;border-radius:50%;background:#80d9ad;margin-right:6px;box-shadow:0 0 10px #80d9ad}
+.orbit-stage{position:relative;aspect-ratio:1.04;max-height:470px;min-height:355px;background:radial-gradient(ellipse at center,#27232955,transparent 59%),radial-gradient(ellipse at 31% 37%,#7165880d,transparent 35%),radial-gradient(ellipse at 68% 60%,#a18d630c,transparent 40%)}
+.orbit-sky{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.orbit-stars{animation:orbit-pulse 9s ease-in-out infinite alternate}
+.orbit-track{transform-origin:50% 50%;animation:orbit-spin 55s linear infinite}
+.orbit-track.back{animation-direction:reverse;animation-duration:75s}
+.orbit-core{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:114px;height:114px;border:0;background:none;color:#f9e4bd;display:grid;place-content:center;z-index:2;text-align:center;cursor:pointer}
+.orbit-halo{position:absolute;inset:-13px;border-radius:50%;background:radial-gradient(circle,#08090d 31%,#08090d 38%,#e5b47088 42%,#ffdebce8 45%,#ae7b4055 50%,transparent 68%);filter:blur(.3px);z-index:-1;animation:halo-breathe 5s ease-in-out infinite alternate}
+.orbit-disk{position:absolute;left:-37px;right:-37px;top:41%;height:22%;border-radius:50%;background:radial-gradient(ellipse,#ffe1a900 15%,#fff0c8 42%,#b07d4c88 58%,transparent 73%);transform:rotate(-17deg);filter:blur(3px);z-index:-2}
+.orbit-core strong{font-size:27px;font-weight:640;letter-spacing:-1.4px;line-height:1}.orbit-core small{font:8px ui-monospace,monospace;letter-spacing:.7px;color:#c0b39e;margin-top:4px}
+.orbit-node{position:absolute;z-index:3;transform:translate(-50%,-50%);display:flex;flex-direction:column;align-items:center;gap:3px;min-width:68px;min-height:48px;max-width:92px;padding:6px 5px;border:1px solid #34343f;border-radius:13px;background:#101116e6;color:#eeeef3;box-shadow:0 0 18px color-mix(in srgb,var(--node) 12%,transparent);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);font:inherit;cursor:pointer}
+.orbit-node::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--node);box-shadow:0 0 10px var(--node)}
+.orbit-node b{font-size:11px;font-weight:650;line-height:1.1}.orbit-node small{font-size:9px;white-space:nowrap;color:#b1b1bd}
+.orbit-node:active,.orbit-core:active{filter:brightness(1.25)}.orbit-node:focus-visible,.orbit-core:focus-visible{outline:2px solid var(--gold)}
+.orbit-footer{position:absolute;bottom:11px;left:0;right:0;text-align:center;color:#a2a0ad;font:9px ui-monospace,monospace;letter-spacing:1.25px;pointer-events:none}
+.orbit-kpis{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin:10px 0 15px}
+.orbit-kpi{position:relative;overflow:hidden;text-align:left;border:1px solid #292b35;border-left:2px solid var(--accent);border-radius:14px;padding:12px;background:linear-gradient(125deg,#191a21,#101116);color:#eee;min-height:85px;font:inherit}
+.orbit-kpi label{font-size:10px;color:#a5a5b2;display:block;pointer-events:none}.orbit-kpi strong{font-size:23px;letter-spacing:-.8px;color:var(--accent);font-weight:650;display:block;line-height:1.35}.orbit-kpi small{font-size:10px;color:#a5a5b2}
+.orbit-kpi-bars{display:flex;align-items:flex-end;gap:3px;height:16px;position:absolute;right:10px;bottom:13px;opacity:.65}.orbit-kpi-bars i{width:4px;background:var(--accent);border-radius:2px 2px 0 0}
+@keyframes orbit-spin{to{transform:rotate(360deg)}}@keyframes orbit-pulse{from{opacity:.66}to{opacity:1}}@keyframes halo-breathe{from{opacity:.75;scale:.96}to{opacity:1;scale:1.035}}
+@media(max-width:365px){.orbit-stage{min-height:330px}.orbit-shell{min-height:330px}.orbit-node{min-width:62px;padding:5px 4px}.orbit-node small{font-size:8px}.orbit-core{width:100px;height:100px}.orbit-core strong{font-size:24px}}
+@media(prefers-reduced-motion:reduce){.orbit-track,.orbit-stars,.orbit-halo{animation:none!important}html{scroll-behavior:auto!important}}

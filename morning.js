@@ -51,7 +51,7 @@ async function refreshWeather(force=false){
  wx={place:p,forecast:f.value,air:a.status==='fulfilled'?a.value.current:null,saved:Date.now()};put(WX,wx);
  if(a.status!=='fulfilled')wxError='Air quality forecast unavailable.';
  }catch(e){if(gen===generation)wxError='Could not update forecast. Check your connection and try again.'}
- finally{if(gen===generation){loading=false;weatherView();briefView()}}
+ finally{if(gen===generation){loading=false;weatherView();briefView();window.DaymarkOrbit?.mount()}}
 }
 async function citySearch(q){if(searching)return;query=q;searching=true;searchError='';results=[];weatherView();try{
  const r=await request('https://geocoding-api.open-meteo.com/v1/search',{name:q,count:8,language:'en',format:'json'});
@@ -121,12 +121,12 @@ document.addEventListener('click',e=>{
   const a=getPriorities(),id=b.dataset.dmPriority??b.dataset.dmRemove;
   if(b.dataset.dmRemove!==undefined&&!confirm('Remove this priority?'))return;
   const next=b.dataset.dmRemove!==undefined?a.filter(x=>x.id!==id):a.map(x=>x.id===id?{...x,done:!x.done}:x);
-  if(updatePriorities(next)){prioritiesView();briefView()}
+  if(updatePriorities(next)){prioritiesView();briefView();window.DaymarkOrbit?.mount()}
  }
 });
 document.addEventListener('submit',e=>{
  if(e.target.id==='dm-city-form'){e.preventDefault();citySearch(String(new FormData(e.target).get('city')).trim())}
- if(e.target.id==='dm-priority-form'){e.preventDefault();if(today!==dateLocal()){render();return}const list=getPriorities(),name=String(new FormData(e.target).get('priority')).trim();if(name&&list.length<3&&updatePriorities([...list,{id:uid(),name:name.slice(0,120),done:false}])){prioritiesView();briefView()}}
+ if(e.target.id==='dm-priority-form'){e.preventDefault();if(today!==dateLocal()){render();return}const list=getPriorities(),name=String(new FormData(e.target).get('priority')).trim();if(name&&list.length<3&&updatePriorities([...list,{id:uid(),name:name.slice(0,120),done:false}])){prioritiesView();briefView();window.DaymarkOrbit?.mount()}}
 });
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&$id('dm-weather')){briefView();healthView();refreshWeather()}});
 setInterval(()=>{if(!document.hidden&&$id('dm-weather')){briefView();healthView();refreshWeather()}},15*60*1000);
