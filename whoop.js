@@ -114,7 +114,7 @@ function mount(){if(document.querySelector('[data-tab="today"]')?.getAttribute('
 }
 new MutationObserver(mount).observe(app,{childList:true});mount();
 const result=new URL(location.href).searchParams.get('whoop');
-if(result){const u=new URL(location.href);u.searchParams.delete('whoop');history.replaceState(null,'',u.href);if(result==='connected'){remove(H);history={};remove(M);metrics=null;draw()}if(result==='denied'){error='WHOOP authorization was declined.';draw()}}
+if(result){const u=new URL(location.href);u.searchParams.delete('whoop');window.history.replaceState(null,'',u.href);if(result==='connected'){remove(H);history={};remove(M);metrics=null;draw()}if(result==='denied'){error='WHOOP authorization was declined.';draw()}}
 if(config&&result!=='denied')act('refresh');
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&config&&(!metrics||Date.now()-Date.parse(metrics.updated)>900000))act('refresh')});
 setInterval(()=>{if(!document.hidden&&config)act('refresh')},900000);
