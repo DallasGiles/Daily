@@ -25,7 +25,9 @@ function sky(){
 }
 function positions(count,angle=0){const rx=count>5?36:34,ry=35;return Array.from({length:count},(_,i)=>{const a=-Math.PI/2+i*2*Math.PI/count+angle;const depth=(Math.sin(a)+1)/2;return [50+rx*Math.cos(a),50+ry*Math.sin(a),depth]})}
 
-let selected='overview',rotation=0,gesture=null,motion=0,suppressUntil=0,orbitNodes=[];
+let selected='overview',gesture=null,motion=0,suppressUntil=0,orbitNodes=[];
+const space=window.DaymarkSpace3D,view=space.camera;
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 const reduced=()=>matchMedia('(prefers-reduced-motion: reduce)').matches;
 const norm=a=>Math.atan2(Math.sin(a),Math.cos(a));
 const fmtNum=(v,s='',d=0)=>finite(v)?v.toFixed(d)+s:'—';
@@ -53,69 +55,52 @@ function details(action,st,nodes){
  const highlights=nodes.filter(n=>['health','training','weather','planner','fuel','schedule'].includes(n.action));
  return '<div class="orb-overview">'+highlights.map(n=>'<button class="orb-overview-row" data-orbit="'+esc(n.action)+'" style="--accent:'+n.color+'"><span class="orb-dot"></span><span>'+esc(n.label)+'</span><strong>'+esc(n.value+(n.fresh===false?' *':''))+'</strong><span>›</span></button>').join('')+'</div>'+jump('Start your daily checklist','rituals-start');
 }
-let skyMarkup=null;
-function drawOrbit(stage){
- if(!stage?.isConnected)return;
- const points=positions(orbitNodes.length,rotation);
- const buttons=stage.querySelectorAll('.orbit-node'),lines=stage.querySelectorAll('.orb-links line'),dots=stage.querySelectorAll('.orb-links circle');
- points.forEach(([x,y,z],j)=>{
-  const b=buttons[j],l=lines[j],d=dots[j];
-  if(b){b.style.left=x+'%';b.style.top=y+'%';b.style.setProperty('--depth',String(.9+.13*z));b.style.setProperty('--light',String(.82+.18*z));b.style.zIndex=String(4+Math.round(z*8)+(orbitNodes[j].action===selected?12:0))}
-  if(l){l.setAttribute('x2',x);l.setAttribute('y2',y)}
-  if(d){d.setAttribute('cx',x);d.setAttribute('cy',y)}
- });
- stage.style.setProperty('--orbit-angle',rotation+'rad');
- stage.style.setProperty('--parallax-x',Math.sin(rotation)*7+'px');
- stage.style.setProperty('--parallax-y',Math.cos(rotation)*3+'px');
-}
+function drawOrbit(stage){if(stage?.isConnected)space.render(stage,orbitNodes,selected)}
 function stopMotion(){if(motion){cancelAnimationFrame(motion);motion=0}}
-function rotateTo(target,stage,duration=420){
- stopMotion();const start=rotation,delta=norm(target-start);
- if(reduced()||Math.abs(delta)<.001){rotation=norm(target);drawOrbit(stage);return}
- const t0=performance.now();
- const frame=t=>{if(!stage.isConnected){motion=0;return}const f=Math.min(1,(t-t0)/duration);rotation=norm(start+delta*(1-Math.pow(1-f,3)));drawOrbit(stage);if(f<1)motion=requestAnimationFrame(frame);else motion=0};
- motion=requestAnimationFrame(frame);
+function moveCamera(target,stage,duration=420){
+ stopMotion();const start={...view},dy=norm(target.yaw-start.yaw),dp=target.pitch-start.pitch,dz=target.zoom-start.zoom;
+ const apply=f=>{view.yaw=norm(start.yaw+dy*f);view.pitch=clamp(start.pitch+dp*f,-1.45,1.45);view.zoom=clamp(start.zoom+dz*f,.80,1.18);drawOrbit(stage)};
+ if(reduced()){apply(1);return}
+ const t0=performance.now(),frame=t=>{if(!stage.isConnected){motion=0;return}const f=Math.min(1,(t-t0)/duration);apply(1-Math.pow(1-f,3));if(f<1)motion=requestAnimationFrame(frame);else motion=0};motion=requestAnimationFrame(frame);
 }
 function bindStage(stage){
+ space.attach(stage,()=>drawOrbit(stage));
  stage.addEventListener('pointerdown',e=>{
-  if(!e.isPrimary||e.button!==0||e.target.closest('.orb-controls'))return;
-  stopMotion();gesture={id:e.pointerId,stage,x:e.clientX,y:e.clientY,angle:rotation,lastX:e.clientX,lastTime:performance.now(),velocity:0,dragging:false};
+  if(!e.isPrimary||e.button!==0)return;
+  stopMotion();gesture={id:e.pointerId,stage,x:e.clientX,y:e.clientY,yaw:view.yaw,pitch:view.pitch,lastX:e.clientX,lastY:e.clientY,lastTime:performance.now(),vx:0,vy:0,dragging:false};
  });
  stage.addEventListener('pointermove',e=>{
   const g=gesture;if(!g||g.id!==e.pointerId||g.stage!==stage)return;
   const dx=e.clientX-g.x,dy=e.clientY-g.y;
-  if(!g.dragging){if(Math.abs(dy)>9&&Math.abs(dy)>Math.abs(dx)){gesture=null;return}if(Math.abs(dx)<9||Math.abs(dx)<Math.abs(dy))return;g.dragging=true;stage.classList.add('orb-dragging');try{stage.setPointerCapture(e.pointerId)}catch{}}
-  const scale=2*Math.PI/Math.max(stage.clientWidth,250),now=performance.now();
-  const velocity=(e.clientX-g.lastX)*scale/Math.max(10,now-g.lastTime);g.velocity=.55*g.velocity+.45*velocity;g.lastX=e.clientX;g.lastTime=now;
-  rotation=norm(g.angle+dx*scale);drawOrbit(stage);
+  if(!g.dragging){if(Math.hypot(dx,dy)<8)return;g.dragging=true;stage.classList.add('orb-dragging');try{stage.setPointerCapture(e.pointerId)}catch{}}
+  const scale=4.5/Math.max(stage.clientWidth,250),now=performance.now(),dt=Math.max(10,now-g.lastTime);
+  g.vx=.55*g.vx+.45*(e.clientX-g.lastX)*scale/dt;g.vy=.55*g.vy+.45*(e.clientY-g.lastY)*scale/dt;
+  g.lastX=e.clientX;g.lastY=e.clientY;g.lastTime=now;
+  view.yaw=norm(g.yaw+dx*scale);view.pitch=clamp(g.pitch-dy*scale,-1.45,1.45);drawOrbit(stage);
  });
  const finish=(e,cancel=false)=>{
   const g=gesture;if(!g||g.id!==e.pointerId||g.stage!==stage)return;gesture=null;
   if(!g.dragging)return;stage.classList.remove('orb-dragging');suppressUntil=performance.now()+300;
   try{if(stage.hasPointerCapture(e.pointerId))stage.releasePointerCapture(e.pointerId)}catch{}
-  if(!cancel&&!reduced()&&performance.now()-g.lastTime<100){const coast=Math.max(-1.1,Math.min(1.1,g.velocity*150));rotateTo(rotation+coast,stage,480)}
+  if(!cancel&&!reduced()&&performance.now()-g.lastTime<100)moveCamera({yaw:view.yaw+clamp(g.vx*135,-.95,.95),pitch:clamp(view.pitch-clamp(g.vy*135,-.6,.6),-1.45,1.45),zoom:view.zoom},stage,450);
  };
- stage.addEventListener('pointerup',e=>finish(e));
- stage.addEventListener('pointercancel',e=>finish(e,true));
- stage.addEventListener('lostpointercapture',e=>finish(e,true));
- stage.addEventListener('pointerleave',e=>{if(gesture?.id===e.pointerId&&!gesture.dragging)gesture=null});
+ stage.addEventListener('pointerup',e=>finish(e));stage.addEventListener('pointercancel',e=>finish(e,true));stage.addEventListener('lostpointercapture',e=>finish(e,true));stage.addEventListener('pointerleave',e=>{if(gesture?.id===e.pointerId&&!gesture.dragging)gesture=null});
 }
 function mount(force=false){
  const el=document.getElementById('orbit-dashboard');if(!el)return;
- const {st,nodes}=snapshot();orbitNodes=nodes;const points=positions(nodes.length,rotation);
+ const {st,nodes}=snapshot();orbitNodes=nodes;
  if(selected!=='overview'&&!nodes.some(n=>n.action===selected))selected='overview';
  const active=nodes.find(n=>n.action===selected),accent=active?.color||'#e8c58e',detail=details(selected,st,nodes);
  const key=JSON.stringify({st,nodes,selected,detail});if(!force&&el.dataset.snapshot===key)return;el.dataset.snapshot=key;
  const focus=document.activeElement?.closest('[data-orbit]')?.dataset.orbit;
  if(!el.querySelector('.orbit-shell')){
- el.innerHTML='<section class="card orbit-shell" aria-label="Your daily constellation"><div class="orbit-head"><span>DAYMARK / ORBIT</span><span class="orbit-live">TODAY</span></div><div class="orbit-stage">'+(skyMarkup||(skyMarkup=sky()))+'<svg class="orb-links" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"></svg><button class="orbit-core" data-orbit="overview"><span class="orbit-disk"></span><span class="orbit-halo"></span><strong></strong><small>DAY COMPLETE</small></button><div class="orb-nodes"></div><div class="orbit-footer"></div></div><div class="orb-controls" aria-label="Orbit rotation"><button data-orbit-turn="left" aria-label="Rotate left">‹</button><button data-orbit-turn="reset" aria-label="Reset rotation">↺</button><button data-orbit-turn="right" aria-label="Rotate right">›</button></div></section><div class="orb-selector" aria-label="Select analytics"></div><section class="card orb-panel" id="orb-panel"></section>';bindStage(el.querySelector('.orbit-stage'));
+ el.innerHTML='<section class="card orbit-shell" aria-label="Your daily constellation"><div class="orbit-head"><span>DAYMARK / ORBIT 3D</span><span class="orbit-live">TODAY</span></div><div class="orbit-stage"><canvas class="orb-space3d" aria-hidden="true"></canvas><button class="orbit-core" data-orbit="overview"> <strong></strong><small>DAY COMPLETE</small></button><div class="orb-nodes"></div><div class="orbit-footer"></div></div><div class="orb-controls" aria-label="Orbit rotation"><button data-orbit-turn="left" aria-label="Rotate left">‹</button><button data-orbit-turn="up" aria-label="Tilt up">⌃</button><button data-orbit-turn="reset" aria-label="Reset camera">↺</button><button data-orbit-turn="down" aria-label="Tilt down">⌄</button><button data-orbit-turn="right" aria-label="Rotate right">›</button></div><div class="orb-zoom"><button data-orbit-turn="out" aria-label="Zoom out">−</button><span>ZOOM</span><button data-orbit-turn="in" aria-label="Zoom in">+</button></div></section><div class="orb-selector" aria-label="Select analytics"></div><section class="card orb-panel" id="orb-panel"></section>';bindStage(el.querySelector('.orbit-stage'));
  }
  el.closest('main')?.classList.add('orbit-enhanced');
  const core=el.querySelector('.orbit-core');core.querySelector('strong').textContent=st.pct+'%';core.setAttribute('aria-label','Overview, '+st.pct+' percent completed');core.setAttribute('aria-pressed',String(selected==='overview'));
- el.querySelector('.orb-links').innerHTML=nodes.map((n,j)=>'<line x1="50" y1="50" x2="'+points[j][0]+'" y2="'+points[j][1]+'" stroke="'+n.color+'" opacity="'+(selected===n.action?'.72':'.13')+'" stroke-width="'+(selected===n.action?'.34':'.16')+'" stroke-dasharray="1 .6"/><circle cx="'+points[j][0]+'" cy="'+points[j][1]+'" r=".65" fill="'+n.color+'" opacity=".5"/>').join('');
- el.querySelector('.orb-nodes').innerHTML=nodes.map((n,j)=>'<button class="orbit-node" data-orbit="'+esc(n.action)+'" style="left:'+points[j][0].toFixed(2)+'%;top:'+points[j][1].toFixed(2)+'%;--node:'+n.color+'" aria-pressed="'+(selected===n.action)+'" aria-label="'+esc(n.label+' '+n.value+(n.fresh===false?' cached':''))+'"><b>'+esc(n.label)+'</b><small>'+esc(n.value+(n.fresh===false?'*':''))+'</small></button>').join('');
+ el.querySelector('.orb-nodes').innerHTML=nodes.map((n,j)=>'<button class="orbit-node" data-orbit="'+esc(n.action)+'" style="--node:'+n.color+'" aria-pressed="'+(selected===n.action)+'" aria-label="'+esc(n.label+' '+n.value+(n.fresh===false?' cached':''))+'"><b>'+esc(n.label)+'</b><small>'+esc(n.value+(n.fresh===false?'*':''))+'</small></button>').join('');
  drawOrbit(el.querySelector('.orbit-stage'));
- el.querySelector('.orbit-footer').textContent=selected==='overview'?'DRAG TO ROTATE · TAP TO EXPLORE'+(nodes.some(n=>n.fresh===false)?' · * CACHED':''):active.label.toUpperCase()+' · TAP CORE FOR OVERVIEW';
+ el.querySelector('.orbit-footer').textContent=selected==='overview'?'DRAG IN ANY DIRECTION · TAP A NODE'+(nodes.some(n=>n.fresh===false)?' · * CACHED':''):active.label.toUpperCase()+' · TAP CORE FOR OVERVIEW';
  el.querySelector('.orb-selector').innerHTML=[{label:'Overview',action:'overview',color:'#e8c58e'},...nodes].map(n=>'<button data-orbit="'+n.action+'" aria-pressed="'+(selected===n.action)+'" style="--node:'+n.color+'">'+esc(n.label)+'</button>').join('');
  const panel=el.querySelector('.orb-panel');panel.style.setProperty('--accent',accent);panel.innerHTML='<div class="orb-panel-heading"><div><small>'+ (selected==='overview'?'TODAY AT A GLANCE':'SIGNAL / '+esc(active.label.toUpperCase()))+'</small><h2>'+esc(selected==='overview'?'Your daily signals':active.label)+'</h2></div>'+(selected!=='overview'?'<button class="orb-back" data-orbit="overview" aria-label="Return to overview">×</button>':'')+'</div>'+(active?.fresh===false?'<small class="orb-sub">Last available data · not confirmed current</small>':'')+detail;
  if(force&&!reduced())panel.animate?.([{opacity:.45,transform:'translateY(9px) scale(.985)'},{opacity:1,transform:'translateY(0) scale(1)'}],{duration:260,easing:'cubic-bezier(.2,.75,.25,1)'});
@@ -124,7 +109,7 @@ function mount(force=false){
 document.addEventListener('click',e=>{
  const b=e.target.closest('[data-orbit],[data-orbit-jump],[data-orbit-turn]');if(!b)return;
  const stage=document.querySelector('#orbit-dashboard .orbit-stage');
- if(b.dataset.orbitTurn){if(!stage)return;const v=b.dataset.orbitTurn;rotateTo(v==='reset'?0:rotation+(v==='left'?-1:1)*Math.PI/3,stage);return}
+ if(b.dataset.orbitTurn){if(!stage)return;const v=b.dataset.orbitTurn,t={...view};if(v==='reset')Object.assign(t,{yaw:0,pitch:0,zoom:1});if(v==='left')t.yaw-=Math.PI/4;if(v==='right')t.yaw+=Math.PI/4;if(v==='up')t.pitch=clamp(t.pitch+.35,-1.45,1.45);if(v==='down')t.pitch=clamp(t.pitch-.35,-1.45,1.45);if(v==='in')t.zoom=clamp(t.zoom+.10,.8,1.18);if(v==='out')t.zoom=clamp(t.zoom-.10,.8,1.18);moveCamera(t,stage);return}
  if(b.closest('.orbit-stage')&&performance.now()<suppressUntil&&e.detail!==0)return;
  if(b.dataset.orbitJump){document.getElementById(b.dataset.orbitJump)?.scrollIntoView({behavior:reduced()?'auto':'smooth',block:'start'});return}
  const action=b.dataset.orbit;selected=selected===action&&action!=='overview'?'overview':action;mount(true);
