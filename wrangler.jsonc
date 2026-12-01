@@ -1,0 +1,14 @@
+{
+  "name": "still-moon-5e0e",
+  "main": "integrations-worker.js",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "keep_vars": true,
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "daymark-integrations",
+      "database_id": "8262710d-1736-4efa-88d6-c863f0853ab5"
+    }
+  ]
+}
