@@ -199,3 +199,15 @@ main.orbit-enhanced .orbit-legacy{display:none}
 .daymark-welcome .launch-wordmark .launch-greeting-line{font:13px system-ui,sans-serif;letter-spacing:0;line-height:1.4;margin:8px auto 0;color:#b8b0bd;max-width:300px}
 @media(max-height:650px) and (orientation:portrait){.daymark-welcome .launch-wordmark{top:61%}.daymark-welcome .launch-wordmark .launch-brand{margin-bottom:7px}.daymark-welcome .launch-entry{bottom:calc(24px + env(safe-area-inset-bottom))}}
 @media(max-height:500px) and (orientation:landscape){.daymark-welcome .launch-wordmark{left:51%;right:3%;top:30%;padding:0 8px}.daymark-welcome .launch-entry{left:51%;right:3%;bottom:calc(16% + env(safe-area-inset-bottom))}}
+
+/* Daymark 3.14 — time is distinct from task completion */
+.orb-day-ring{position:absolute;inset:-4%;width:108%;height:108%;pointer-events:none;overflow:visible}
+.orb-day-arc{filter:drop-shadow(0 0 2px #e8c58e)}
+.orbit-stage .orbit-core small{font-size:7px;letter-spacing:.05px}
+.orb-day-summary{padding:4px 0 13px;margin-bottom:6px;border-bottom:1px solid #292a33}
+.orb-day-summary .row strong{font-size:13px;color:#e8c58e}.orb-day-summary .row small{font-size:10px;color:#aaa4b1}
+.orb-day-meter{height:5px;background:#292a35;border-radius:8px;overflow:hidden;margin:10px 0}
+.orb-day-meter i{display:block;height:100%;width:0;background:#e8c58e;border-radius:8px;transition:width .3s}
+.orb-day-times{display:flex;justify-content:space-between;gap:10px;margin-top:6px;color:#a9a7b4;font-size:10px}
+.orb-day-times b{color:#e9e4da;font-weight:600;margin-left:3px;font-variant-numeric:tabular-nums}
+@media(prefers-reduced-motion:reduce){.orb-day-meter i{transition:none}}

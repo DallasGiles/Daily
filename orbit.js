@@ -5,9 +5,41 @@ const finite=v=>typeof v==='number'&&Number.isFinite(v);
 const localDate=v=>{const d=new Date(v||'');return Number.isFinite(d.getTime())?dateKey(d):null};
 const recoverColor=v=>!finite(v)?'#a1a3ae':v>=67?'#73dfab':v>=34?'#f1c46e':'#ff858e';
 const colors={habits:'#e8c58e',planner:'#bc9afa',health:'#73dfab',weather:'#82baff',training:'#f6a273',history:'#a2a4d0',calendar:'#bc9afa'};
+// The planned waking day runs from the scheduled wake time to expected sleep onset.
+// Time-in-bed buffer is not subtracted: it is already part of the waking day.
+function wakingDay(now,sleep){
+ const s=sleep||{},wake=typeof s.wake==='string'&&/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(s.wake)?s.wake:'07:00';
+ const hours=Number.isFinite(s.hours)&&s.hours>=7&&s.hours<=10?s.hours:8;
+ const [hh,mm]=wake.split(':').map(Number),awakeMinutes=1440-Math.round(hours*60);
+ const start=new Date(now);start.setHours(hh,mm,0,0);
+ const endFor=start=>{const d=new Date(start);d.setMinutes(d.getMinutes()+awakeMinutes);return d};
+ let end=endFor(start);
+ // Carry the previous waking day through midnight only if its planned sleep has not begun.
+ if(now<start){const prev=new Date(start);prev.setDate(prev.getDate()-1);const prevEnd=endFor(prev);if(now>=prev&&now<prevEnd){start.setTime(prev.getTime());end=prevEnd}}
+ const span=Math.max(1,end-start),elapsed=Math.max(0,Math.min(span,now-start)),remaining=span-elapsed;
+ const pct=elapsed>=span?100:Math.floor(100*elapsed/span);
+ return {pct,elapsed:Math.floor(elapsed/60000),remaining:Math.ceil(remaining/60000),start,end,status:now<start?'Before planned wake':now>=end?'Planned day complete':'Waking day in progress'};
+}
+function taskTotals(st,priorities){
+ const p=Array.isArray(priorities)?priorities:[],pd=p.filter(x=>x.done===true).length,total=st.total+p.length,done=st.done+pd;
+ return {done,total,pct:total?Math.round(done/total*100):null,habitsDone:st.done,habitsTotal:st.total,prioritiesDone:pd,prioritiesTotal:p.length,remaining:total-done};
+}
+const dayClock=d=>d.toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit'});
+function refreshTime(){
+ const el=document.getElementById('orbit-dashboard');if(!el)return;
+ const d=wakingDay(new Date(),state.life?.sleep),core=el.querySelector('.orbit-core');
+ if(core){core.querySelector('strong').textContent=d.pct+'%';core.setAttribute('aria-label','Waking day, '+d.pct+' percent elapsed. Open overview.');core.querySelector('.orb-day-arc')?.setAttribute('stroke-dasharray',d.pct+' 100')}
+ const values={wake:dayClock(d.start),sleep:dayClock(d.end),elapsed:time(d.elapsed),remaining:time(d.remaining),status:d.status};
+ for(const [key,value] of Object.entries(values)){const node=el.querySelector('[data-day-clock="'+key+'"]');if(node&&node.textContent!==value)node.textContent=value}
+ const bar=el.querySelector('.orb-day-meter');if(bar){bar.setAttribute('aria-valuenow',String(d.pct));bar.querySelector('i').style.width=d.pct+'%'}
+}
+function dayOverview(){
+ return '<div class="orb-day-summary"><div class="row"><strong>Waking day</strong><small data-day-clock="status"></small></div><div class="orb-day-meter" role="meter" aria-label="Planned waking day elapsed" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i></i></div><div class="orb-day-times"><span>Wake <b data-day-clock="wake"></b></span><span>Sleep <b data-day-clock="sleep"></b></span></div><div class="orb-day-times"><span>Elapsed <b data-day-clock="elapsed"></b></span><span>Remaining <b data-day-clock="remaining"></b></span></div>'+full('Adjust sleep schedule','health')+'</div>';
+}
 function snapshot(){
  const k=dateKey(),st=stats(k),p=state.priorities?.[k]||[],m=read('daymark.whoop.metrics.v1'),cfg=read('daymark.life.integration.v1')||{},wx=read('daymark.weather.cache.v1');
- const nodes=[{label:'Habits',value:st.done+'/'+st.total,action:'habits',color:colors.habits},{label:'Planner',value:p.filter(x=>x.done).length+'/'+p.length,action:'planner',color:colors.planner}];
+ const tasks=taskTotals(st,p);
+ const nodes=[{label:'Tasks',value:tasks.pct===null?'—':tasks.pct+'%',action:'habits',color:'#73dfab'},{label:'Planner',value:p.filter(x=>x.done).length+'/'+p.length,action:'planner',color:colors.planner}];
  if(m&&finite(m.recovery))nodes.push({label:'WHOOP',value:Math.round(m.recovery)+'%',action:'health',color:recoverColor(m.recovery),fresh:localDate(m.sleepEnd||m.cycleStart)===k&&Date.now()-Date.parse(m.updated)<12*3600000});
  const loc=read('daymark.weather.location.v1');if(wx?.forecast?.current&&finite(wx.forecast.current.temperature_2m)&&(!loc||(wx.place?.latitude===loc.latitude&&wx.place?.longitude===loc.longitude)))nodes.push({label:'Weather',value:Math.round(wx.forecast.current.temperature_2m)+'°F',action:'weather',color:colors.weather,fresh:Date.now()-wx.saved<3600000});
  if(cfg.enabled?.strava===true){const days=new Set(Array.from({length:7},(_,i)=>shift(k,-i)));const rides=(state.life?.rides||[]).filter(x=>days.has(x.date));nodes.push({label:'Training',value:Math.round(rides.reduce((a,x)=>a+(finite(x.miles)?x.miles:0),0))+' mi',action:'training',color:colors.training,fresh:cfg.lastSync?.strava===k});}
@@ -49,13 +81,14 @@ function details(action,st,nodes){
  if(action==='health')return grid([['Recovery',fmtNum(m.recovery,'%'),recoverColor(m.recovery)],['Sleep',fmtNum(m.sleepPerformance,'%'),'#82baff'],['Strain',fmtNum(m.strain,'',1),'#e8c58e'],['HRV',fmtNum(m.hrv,' ms')],['Resting HR',fmtNum(m.restingHR,' bpm')],['Sleep time',time(m.sleepMinutes)]])+bars(ds.map(day=>h[day]?.recovery),'Recovery · 7 days','%',100,'#73dfab')+full('Open health dashboard','health');
  if(action==='training'){const latest=r.slice().sort((a,b)=>b.date.localeCompare(a.date)).find(x=>finite(x.watts));return grid([['Distance',fmtNum(sum(r,'miles'),' mi',1),'#f6a273'],['Moving time',time(sum(r,'minutes'))],['Rides',String(r.length)],['Latest avg power',fmtNum(latest?.watts,' W')]])+bars(ds.map(day=>sum(r.filter(x=>x.date===day),'miles')),'Daily cycling distance',' mi',null,'#f6a273')+(r.length?'<small class="orb-sub">Latest: '+esc(r.slice().sort((a,b)=>b.date.localeCompare(a.date))[0].name)+'</small>':'')+full('Open training dashboard','training')}
  if(action==='weather'){const c=wx.forecast?.current||{},v=wx.forecast?.daily||{};return '<small class="orb-sub">'+esc(wx.place?.name||'Selected city')+'</small>'+grid([['Temperature',fmtNum(c.temperature_2m,'°F'),'#82baff'],['Feels like',fmtNum(c.apparent_temperature,'°F')],['High / low',fmtNum(v.temperature_2m_max?.[0],'°')+' / '+fmtNum(v.temperature_2m_min?.[0],'°')],['Wind',fmtNum(c.wind_speed_10m,' mph')],['Precipitation',fmtNum(v.precipitation_probability_max?.[0],'%')],['Air quality',fmtNum(wx.air?.us_aqi)]])+full('Full forecast & city','weather-settings')}
- if(action==='habits'||action==='history'){const vals=ds.map(day=>{const x=stats(day);return x.total?x.pct:null});return grid([['Today',st.done+' / '+st.total,'#e8c58e'],['Current streak',String(hh.current)+' days'],['Best streak',String(hh.best)+' days'],['7-day average',fmtNum(mean(vals),'%')]])+bars(vals,'Habit completion','%',100,'#e8c58e')+(action==='habits'?jump('Go to daily checklist','rituals-start')+full('Customize habits','routine'):full('Open history','history'))}
+ if(action==='habits'){const t=taskTotals(st,p),vals=ds.map(day=>taskTotals(stats(day),state.priorities?.[day]).pct);return grid([['Task completion',t.pct===null?'—':t.pct+'%','#73dfab'],['Completed',t.done+' / '+t.total],['Daily rituals',t.habitsDone+' / '+t.habitsTotal],['Priorities',t.prioritiesDone+' / '+t.prioritiesTotal]])+'<p class="orb-sub">'+(t.total?t.remaining+' tasks remaining today.':'No tasks scheduled today.')+' Each routine item and priority counts once.</p>'+bars(vals,'Task completion · 7 days','%',100,'#73dfab')+jump('Go to daily checklist','rituals-start')+jump('Manage priorities','dm-priorities')+full('Customize habits','routine')}
+ if(action==='history'){const vals=ds.map(day=>{const x=stats(day);return x.total?x.pct:null});return grid([['Today',st.done+' / '+st.total,'#e8c58e'],['Current streak',String(hh.current)+' days'],['Best streak',String(hh.best)+' days'],['7-day average',fmtNum(mean(vals),'%')]])+bars(vals,'Habit completion','%',100,'#e8c58e')+full('Open history','history')}
  if(action==='planner'){return grid([['Done',String(p.filter(x=>x.done).length),'#bc9afa'],['Remaining',String(p.filter(x=>!x.done).length)]])+(p.length?p.map(x=>'<div class="orb-list"><span>'+ (x.done?'✓':'○')+'</span><span>'+esc(x.name||x.title||'Priority')+'</span></div>').join(''):'<p class="muted">No priorities set for today.</p>')+jump('Manage today’s priorities','dm-priorities')+full('Open planner','planner')}
  if(action==='schedule'){const e=(d.events||[]).filter(x=>x.date===k).sort((a,b)=>a.start.localeCompare(b.start));return grid([['Events today',String(e.length),'#bc9afa']])+e.slice(0,5).map(x=>'<div class="orb-list"><span>'+esc(x.start||'All day')+'</span><span>'+esc(x.title)+'</span></div>').join('')+full('Open calendar','planner')}
  if(action==='ascension'){const a=window.DaymarkAscension?.snapshot();return a?grid([['Balance score',String(a.score)+'/100','#e8c58e'],['Lifetime XP',String(a.xp)],['Today',a.today+'/8 pillars'],['Achievements',String(a.earned)]])+full('Open Ascension','ascension'):full('Open Ascension','ascension')}
  if(action==='fuel'){return grid([['Latest totals',node?.value||'—','#f5b6c9']])+full('Open nutrition dashboard','fuel')}
- const highlights=nodes.filter(n=>['health','training','weather','planner','fuel','schedule','ascension'].includes(n.action));
- return '<div class="orb-overview">'+highlights.map(n=>'<button class="orb-overview-row" data-orbit="'+esc(n.action)+'" style="--accent:'+n.color+'"><span class="orb-dot"></span><span>'+esc(n.label)+'</span><strong>'+esc(n.value+(n.fresh===false?' *':''))+'</strong><span>›</span></button>').join('')+'</div>'+jump('Start your daily checklist','rituals-start');
+ const highlights=nodes.filter(n=>['habits','health','training','weather','planner','fuel','schedule','ascension'].includes(n.action));
+ return dayOverview()+'<div class="orb-overview">'+highlights.map(n=>'<button class="orb-overview-row" data-orbit="'+esc(n.action)+'" style="--accent:'+n.color+'"><span class="orb-dot"></span><span>'+esc(n.label)+'</span><strong>'+esc(n.value+(n.fresh===false?' *':''))+'</strong><span>›</span></button>').join('')+'</div>'+jump('Start your daily checklist','rituals-start');
 }
 function drawOrbit(stage){if(stage?.isConnected)space.render(stage,orbitNodes,selected)}
 function stopMotion(){if(motion){cancelAnimationFrame(motion);motion=0}}
@@ -109,18 +142,19 @@ function mount(force=false){
  const {st,nodes}=snapshot();orbitNodes=nodes;
  if(selected!=='overview'&&!nodes.some(n=>n.action===selected))selected='overview';
  const active=nodes.find(n=>n.action===selected),accent=active?.color||'#e8c58e',detail=details(selected,st,nodes);
- const key=JSON.stringify({st,nodes,selected,detail});if(!force&&el.dataset.snapshot===key)return;el.dataset.snapshot=key;
+ const key=JSON.stringify({st,nodes,selected,detail});if(!force&&el.dataset.snapshot===key){refreshTime();return}el.dataset.snapshot=key;
  const focus=document.activeElement?.closest('[data-orbit]')?.dataset.orbit;
  if(!el.querySelector('.orbit-shell')){
- el.innerHTML='<section class="card orbit-shell" aria-label="Your daily constellation"><div class="orbit-head"><span>DAYMARK / ORBIT 3D</span><span class="orbit-live">TODAY</span></div><div class="orbit-stage" tabindex="0" role="group" aria-label="3D constellation. Drag to rotate, or use arrow keys. Plus and minus zoom; Home resets the view."><canvas class="orb-space3d" aria-hidden="true"></canvas><button class="orbit-core" data-orbit="overview"> <strong></strong><small>DAY COMPLETE</small></button><div class="orb-nodes"></div><div class="orbit-footer"></div></div></section><div class="orb-selector" aria-label="Select analytics"></div><section class="card orb-panel" id="orb-panel"></section>';bindStage(el.querySelector('.orbit-stage'));
+ el.innerHTML='<section class="card orbit-shell" aria-label="Your daily constellation"><div class="orbit-head"><span>DAYMARK / ORBIT 3D</span><span class="orbit-live">TODAY</span></div><div class="orbit-stage" tabindex="0" role="group" aria-label="3D constellation. Drag to rotate, or use arrow keys. Plus and minus zoom; Home resets the view."><canvas class="orb-space3d" aria-hidden="true"></canvas><button class="orbit-core" data-orbit="overview"><svg class="orb-day-ring" viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="47" fill="none" stroke="#e8c58e" stroke-opacity=".19" stroke-width="2"/><circle class="orb-day-arc" cx="50" cy="50" r="47" fill="none" stroke="#ffe2af" stroke-width="2.7" pathLength="100" stroke-dasharray="0 100" transform="rotate(-90 50 50)" stroke-linecap="round"/></svg><strong></strong><small>DAY ELAPSED</small></button><div class="orb-nodes"></div><div class="orbit-footer"></div></div></section><div class="orb-selector" aria-label="Select analytics"></div><section class="card orb-panel" id="orb-panel"></section>';bindStage(el.querySelector('.orbit-stage'));
  }
  el.closest('main')?.classList.add('orbit-enhanced');
- const core=el.querySelector('.orbit-core');core.querySelector('strong').textContent=st.pct+'%';core.setAttribute('aria-label','Overview, '+st.pct+' percent completed');core.setAttribute('aria-pressed',String(selected==='overview'));
+ const core=el.querySelector('.orbit-core');core.setAttribute('aria-pressed',String(selected==='overview'));
  el.querySelector('.orb-nodes').innerHTML=nodes.map((n,j)=>'<button class="orbit-node" data-orbit="'+esc(n.action)+'" style="--node:'+n.color+'" aria-pressed="'+(selected===n.action)+'" aria-label="'+esc(n.label+' '+n.value+(n.fresh===false?' cached':''))+'"><b>'+esc(n.label)+'</b><small>'+esc(n.value+(n.fresh===false?'*':''))+'</small></button>').join('');
  drawOrbit(el.querySelector('.orbit-stage'));
  el.querySelector('.orbit-footer').textContent=selected==='overview'?'DRAG TO EXPLORE'+(nodes.some(n=>n.fresh===false)?' · * CACHED':''):active.label.toUpperCase()+' · TAP CORE FOR OVERVIEW';
  el.querySelector('.orb-selector').innerHTML=[{label:'Overview',action:'overview',color:'#e8c58e'},...nodes].map(n=>'<button data-orbit="'+n.action+'" aria-pressed="'+(selected===n.action)+'" style="--node:'+n.color+'">'+esc(n.label)+'</button>').join('');
  const panel=el.querySelector('.orb-panel');panel.style.setProperty('--accent',accent);panel.innerHTML='<div class="orb-panel-heading"><div><small>'+ (selected==='overview'?'TODAY AT A GLANCE':'SIGNAL / '+esc(active.label.toUpperCase()))+'</small><h2>'+esc(selected==='overview'?'Your daily signals':active.label)+'</h2></div>'+(selected!=='overview'?'<button class="orb-back" data-orbit="overview" aria-label="Return to overview">×</button>':'')+'</div>'+(active?.fresh===false?'<small class="orb-sub">Last available data · not confirmed current</small>':'')+detail;
+ refreshTime();
  if(force&&!reduced())panel.animate?.([{opacity:.45,transform:'translateY(9px) scale(.985)'},{opacity:1,transform:'translateY(0) scale(1)'}],{duration:260,easing:'cubic-bezier(.2,.75,.25,1)'});
  if(focus&&force){const target=[...el.querySelectorAll('[data-orbit]')].find(x=>x.dataset.orbit===focus);target?.focus({preventScroll:true})}
 }
@@ -132,5 +166,5 @@ document.addEventListener('click',e=>{
  const action=b.dataset.orbit;selected=selected===action&&action!=='overview'?'overview':action;mount(true);
 });
 document.addEventListener('daymark:whoop',()=>mount());
-window.DaymarkOrbit={mount:()=>mount()};mount();
+window.DaymarkOrbit={mount:()=>mount(),refreshTime};mount();
 })();
