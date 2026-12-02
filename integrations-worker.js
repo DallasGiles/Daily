@@ -27,8 +27,19 @@ async function calendar(a,day,tz){
  return {events,complete};
 }
 const good=x=>typeof x==='number'&&Number.isFinite(x);
+// Best contiguous elapsed-time 20-minute mean; zeros count, long gaps invalidate a window.
+function best20(t,w){
+ if(!Array.isArray(t)||!Array.isArray(w)||t.length!==w.length||t.length<2||t.length>100000)return null;
+ let best=null,buf=new Float64Array(1200),head=0,count=0,total=0;
+ for(let j=0;j<t.length-1;j++){const dt=t[j+1]-t[j],v=w[j];if(!Number.isInteger(t[j])||!Number.isInteger(t[j+1])||dt<1||dt>5||!good(v)||v<0||v>2500){head=0;count=0;total=0;continue}
+ for(let k=0;k<dt;k++){if(count===1200)total-=buf[head];else count++;buf[head]=v;total+=v;head=(head+1)%1200;if(count===1200)best=Math.max(best??0,total/1200)}}
+ return best===null?null:Math.round(best*10)/10;
+}
+async function recordedPower(a,id){
+ try{const u=new URL('https://www.strava.com/api/v3/activities/'+id+'/streams');u.search=new URLSearchParams({keys:'time,watts',key_by_type:'true'});const r=await fetch(u,{headers:{Authorization:'Bearer '+a,Accept:'application/json'},signal:AbortSignal.timeout(6500)});if(!r.ok)return null;const s=await r.json();return best20(s.time?.data,s.watts?.data)}catch{return null}
+}
 async function rides(a,day){const after=Math.floor(new Date(dayShift(day,-30)+'T00:00:00Z').getTime()/1000);let out=[],complete=true;
- for(let page=1;page<=3;page++){const u=new URL('https://www.strava.com/api/v3/athlete/activities');u.search=new URLSearchParams({after:String(after),per_page:'100',page:String(page)});let rows=await api(u,a);if(!Array.isArray(rows))throw Error('Unexpected activities response');for(const x of rows){if(!['Ride','VirtualRide','MountainBikeRide','GravelRide','EBikeRide','EMountainBikeRide','Velomobile','Handcycle'].includes(x.sport_type||x.type))continue;const date=String(x.start_date_local||x.start_date||'').slice(0,10);if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||!good(x.distance)||!good(x.moving_time))continue;out.push({id:'strava:'+String(x.id_str||x.id),name:String(x.name||'Ride').slice(0,120),date,miles:x.distance/1609.344,minutes:x.moving_time/60,watts:good(x.average_watts)?x.average_watts:null})}if(rows.length<100)break;if(page===3)complete=false}return {rides:out,complete}}
+ for(let page=1;page<=3;page++){const u=new URL('https://www.strava.com/api/v3/athlete/activities');u.search=new URLSearchParams({after:String(after),per_page:'100',page:String(page)});let rows=await api(u,a);if(!Array.isArray(rows))throw Error('Unexpected activities response');for(const x of rows){if(!['Ride','VirtualRide','MountainBikeRide','GravelRide','EBikeRide','EMountainBikeRide','Velomobile','Handcycle'].includes(x.sport_type||x.type))continue;const date=String(x.start_date_local||x.start_date||'').slice(0,10);if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||!good(x.distance)||!good(x.moving_time))continue;out.push({id:'strava:'+String(x.id_str||x.id),name:String(x.name||'Ride').slice(0,120),date,miles:x.distance/1609.344,minutes:x.moving_time/60,watts:good(x.average_watts)?x.average_watts:null,deviceWatts:x.device_watts===true,sportType:String(x.sport_type||x.type),apiSynced:true})}if(rows.length<100)break;if(page===3)complete=false}const candidates=out.filter(x=>x.deviceWatts&&['Ride','VirtualRide','MountainBikeRide','GravelRide'].includes(x.sportType)&&x.minutes>=20&&good(x.watts)&&/^strava:\d+$/.test(x.id)).sort((a,b)=>b.watts-a.watts).slice(0,3);await Promise.all(candidates.map(async x=>{const v=await recordedPower(a,x.id.slice(7));if(v!==null)x.power20=v}));return {rides:out,complete}}
 
 const HEALTH_LIMITS={calories:20000,protein:1000,carbs:2000,fat:1000,water:20000,weight:1500};
 function validHealthDate(d){return typeof d==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(d)&&Number.isFinite(Date.parse(d))&&new Date(d).toISOString().slice(0,10)===d}
@@ -61,7 +72,7 @@ async function healthRoute(req,e,action){
 
 export default {async fetch(req,e){const url=new URL(req.url),parts=url.pathname.split('/').filter(Boolean),[p,action]=parts;
  if(req.method==='OPTIONS')return new Response(null,{status:204,headers:hdr});
- if(url.pathname==='/')return json({service:'Daymark integrations',version:'3.4-health',ready:Boolean(e.DB&&e.INTEGRATION_KEY?.length>=32&&e.WORKER_ORIGIN)});
+ if(url.pathname==='/')return json({service:'Daymark integrations',version:'3.12-benchmarks',ready:Boolean(e.DB&&e.INTEGRATION_KEY?.length>=32&&e.WORKER_ORIGIN)});
  if(p==='health'&&parts.length===2){try{return await healthRoute(req,e,action)}catch{return json({error:'Health sync unavailable'},502)}}
  if(!e.DB||!e.INTEGRATION_KEY||e.INTEGRATION_KEY.length<32||!e.WORKER_ORIGIN)return json({error:'Integration Worker configuration incomplete'},503);
  let stage='routing';
