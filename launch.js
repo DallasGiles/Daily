@@ -17,7 +17,7 @@ const bands=Array.from({length:125},(_,j)=>({lat:Math.asin(1-2*(j+.5)/125),lon:j
 function dot(ctx,x,y,r,c){if(r<=0)return;ctx.beginPath();ctx.arc(x,y,r,0,TAU);ctx.fillStyle=c;ctx.fill()}
 function rgba(r,g,b,a){return 'rgba('+r+','+g+','+b+','+clamp(a,0,1)+')'}
 function paint(ctx,w,h,s,target){
- const center={x:lerp(w*.5,target.x,s.reveal),y:lerp(h*.43,target.y,s.reveal)};
+ const wide=w>h*1.25&&h<=500;const center={x:lerp(w*(wide?.27:.5),target.x,s.reveal),y:lerp(h*(wide?.5:.40),target.y,s.reveal)};
  const base=Math.min(w,h)*.20,r=lerp(base*s.scale,target.r,s.reveal);
  ctx.clearRect(0,0,w,h);ctx.fillStyle='#07080d';ctx.fillRect(0,0,w,h);
  const neb=ctx.createRadialGradient(center.x,center.y,r*.5,center.x,center.y,Math.max(w,h)*.58);neb.addColorStop(0,rgba(79,45,32,.57*s.ignite));neb.addColorStop(.3,rgba(38,29,51,.48));neb.addColorStop(1,'#07080d');ctx.fillStyle=neb;ctx.fillRect(0,0,w,h);
@@ -51,15 +51,15 @@ function play(manual=false){
  const stage=document.querySelector('.orbit-stage'),core=stage?.querySelector('.orbit-core');if(!stage||!core)return;
  const rect=core.getBoundingClientRect(),initialFocus=document.activeElement,app=document.getElementById('app'),nav=document.querySelector('.nav');
  const overlay=document.createElement('div');overlay.className='daymark-launch daymark-welcome';overlay.setAttribute('role','dialog');overlay.setAttribute('aria-modal','true');overlay.setAttribute('aria-label','Welcome to Daymark');
- overlay.innerHTML='<canvas aria-hidden="true"></canvas><div class="launch-wordmark"><span>DAYMARK</span><small>YOUR DAY IN ORBIT</small></div><div class="launch-entry"><button class="launch-begin" type="button">Begin <span aria-hidden="true">→</span></button></div>';
- document.body.append(overlay);
+ overlay.innerHTML='<canvas aria-hidden="true"></canvas><div class="launch-wordmark"><small class="launch-brand">DAYMARK / YOUR DAY IN ORBIT</small><span class="launch-greeting"></span><small class="launch-greeting-line"></small></div><div class="launch-entry"><button class="launch-begin" type="button">Begin <span aria-hidden="true">→</span></button></div>';
+ document.body.append(overlay);refreshDaymarkGreeting();
  const c=overlay.querySelector('canvas'),ctx=c.getContext('2d'),brand=overlay.querySelector('.launch-wordmark'),begin=overlay.querySelector('.launch-begin');
  if(!ctx){overlay.remove();return}
  const previousInert=[app?.inert,nav?.inert],priorOverflow=document.body.style.overflow;document.body.style.overflow='hidden';if(app)app.inert=true;if(nav)nav.inert=true;
  let frame=0,exitTimer=0,done=false,w=0,h=0,dpr=1,exitAt=null,elapsed=0,last=null;
  const finish=()=>{if(done)return;done=true;cancelAnimationFrame(frame);clearTimeout(exitTimer);document.removeEventListener('visibilitychange',visibility);document.removeEventListener('keydown',keyboard);window.removeEventListener('pagehide',finish);motionPref.removeEventListener?.('change',motionChange);overlay.remove();if(app)app.inert=previousInert[0];if(nav)nav.inert=previousInert[1];document.body.style.overflow=priorOverflow;running=null;if(initialFocus?.isConnected&&initialFocus!==document.body)initialFocus.focus({preventScroll:true});else if(app) {const heading=app.querySelector('h1');if(heading){heading.setAttribute('tabindex','-1');heading.focus({preventScroll:true})}}};
  const enter=()=>{if(exitAt!==null||done)return;exitAt=performance.now();begin.disabled=true;overlay.classList.add('launch-entering');exitTimer=setTimeout(finish,900)};
- const visibility=()=>{cancelAnimationFrame(frame);frame=0;last=null;if(!document.hidden){if(exitAt!==null){finish();return}frame=requestAnimationFrame(draw)}};
+ const visibility=()=>{cancelAnimationFrame(frame);frame=0;last=null;if(!document.hidden){refreshDaymarkGreeting();if(exitAt!==null){finish();return}frame=requestAnimationFrame(draw)}};
  const keyboard=e=>{if(e.key==='Escape'){e.preventDefault();enter()}else if(e.key==='Tab'&&exitAt===null){e.preventDefault();begin.focus({preventScroll:true})}};
  const motionPref=matchMedia('(prefers-reduced-motion: reduce)'),motionChange=e=>{if(e.matches)finish()};
  running=finish;begin.addEventListener('click',enter);document.addEventListener('visibilitychange',visibility);document.addEventListener('keydown',keyboard);window.addEventListener('pagehide',finish,{once:true});motionPref.addEventListener?.('change',motionChange);

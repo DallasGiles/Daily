@@ -189,3 +189,13 @@ main.orbit-enhanced .orbit-legacy{display:none}
 @media(prefers-reduced-motion:reduce){.asc-meter i{transition:none}}
 
 .asc-pillar-title>span{font-size:10px;max-width:50%;white-space:normal;text-align:right}
+
+/* Daymark 3.13 — personalized local-time greetings */
+#daymark-greeting{font-size:clamp(26px,7.7vw,36px);letter-spacing:-1.2px;line-height:1.15;overflow-wrap:anywhere}
+#daymark-greeting-line{font-size:14px;line-height:1.4}
+.daymark-welcome .launch-wordmark{top:64%;padding:0 18px}
+.daymark-welcome .launch-wordmark .launch-brand{display:block;margin:0 0 12px;font:9px ui-monospace,monospace;letter-spacing:2.2px;color:#baa58a}
+.daymark-welcome .launch-wordmark .launch-greeting{font-size:clamp(23px,6.3vw,34px);font-weight:450;letter-spacing:-.75px;text-indent:0;line-height:1.2}
+.daymark-welcome .launch-wordmark .launch-greeting-line{font:13px system-ui,sans-serif;letter-spacing:0;line-height:1.4;margin:8px auto 0;color:#b8b0bd;max-width:300px}
+@media(max-height:650px) and (orientation:portrait){.daymark-welcome .launch-wordmark{top:61%}.daymark-welcome .launch-wordmark .launch-brand{margin-bottom:7px}.daymark-welcome .launch-entry{bottom:calc(24px + env(safe-area-inset-bottom))}}
+@media(max-height:500px) and (orientation:landscape){.daymark-welcome .launch-wordmark{left:51%;right:3%;top:30%;padding:0 8px}.daymark-welcome .launch-entry{left:51%;right:3%;bottom:calc(16% + env(safe-area-inset-bottom))}}
