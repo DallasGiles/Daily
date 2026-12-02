@@ -13,6 +13,7 @@ function snapshot(){
  if(cfg.enabled?.strava===true){const days=new Set(Array.from({length:7},(_,i)=>shift(k,-i)));const rides=(state.life?.rides||[]).filter(x=>days.has(x.date));nodes.push({label:'Training',value:Math.round(rides.reduce((a,x)=>a+(finite(x.miles)?x.miles:0),0))+' mi',action:'training',color:colors.training,fresh:cfg.lastSync?.strava===k});}
  if(cfg.enabled?.google===true)nodes.push({label:'Schedule',value:String((state.life?.events||[]).filter(x=>x.date===k).length)+' events',action:'schedule',color:colors.calendar});
  const health=window.DaymarkAppleHealth?.snapshot();if(health)nodes.push({label:'Nutrition',value:health.value,action:'fuel',color:'#f5b6c9',fresh:health.fresh});
+ const asc=window.DaymarkAscension?.snapshot();if(asc)nodes.push({label:'Ascension',value:asc.rank,action:'ascension',color:'#e8c58e'});
  nodes.push({label:'History',value:streaks().current+'d streak',action:'history',color:colors.history});
  return {st,nodes};
 }
@@ -51,8 +52,9 @@ function details(action,st,nodes){
  if(action==='habits'||action==='history'){const vals=ds.map(day=>{const x=stats(day);return x.total?x.pct:null});return grid([['Today',st.done+' / '+st.total,'#e8c58e'],['Current streak',String(hh.current)+' days'],['Best streak',String(hh.best)+' days'],['7-day average',fmtNum(mean(vals),'%')]])+bars(vals,'Habit completion','%',100,'#e8c58e')+(action==='habits'?jump('Go to daily checklist','rituals-start')+full('Customize habits','routine'):full('Open history','history'))}
  if(action==='planner'){return grid([['Done',String(p.filter(x=>x.done).length),'#bc9afa'],['Remaining',String(p.filter(x=>!x.done).length)]])+(p.length?p.map(x=>'<div class="orb-list"><span>'+ (x.done?'✓':'○')+'</span><span>'+esc(x.name||x.title||'Priority')+'</span></div>').join(''):'<p class="muted">No priorities set for today.</p>')+jump('Manage today’s priorities','dm-priorities')+full('Open planner','planner')}
  if(action==='schedule'){const e=(d.events||[]).filter(x=>x.date===k).sort((a,b)=>a.start.localeCompare(b.start));return grid([['Events today',String(e.length),'#bc9afa']])+e.slice(0,5).map(x=>'<div class="orb-list"><span>'+esc(x.start||'All day')+'</span><span>'+esc(x.title)+'</span></div>').join('')+full('Open calendar','planner')}
+ if(action==='ascension'){const a=window.DaymarkAscension?.snapshot();return a?grid([['Balance score',String(a.score)+'/100','#e8c58e'],['Game tier',a.rank],['Today',a.today+'/8 pillars'],['Achievements',String(a.earned)]])+full('Open Ascension','ascension'):full('Open Ascension','ascension')}
  if(action==='fuel'){return grid([['Latest totals',node?.value||'—','#f5b6c9']])+full('Open nutrition dashboard','fuel')}
- const highlights=nodes.filter(n=>['health','training','weather','planner','fuel','schedule'].includes(n.action));
+ const highlights=nodes.filter(n=>['health','training','weather','planner','fuel','schedule','ascension'].includes(n.action));
  return '<div class="orb-overview">'+highlights.map(n=>'<button class="orb-overview-row" data-orbit="'+esc(n.action)+'" style="--accent:'+n.color+'"><span class="orb-dot"></span><span>'+esc(n.label)+'</span><strong>'+esc(n.value+(n.fresh===false?' *':''))+'</strong><span>›</span></button>').join('')+'</div>'+jump('Start your daily checklist','rituals-start');
 }
 function drawOrbit(stage){if(stage?.isConnected)space.render(stage,orbitNodes,selected)}
